@@ -12,9 +12,9 @@ type
   TSecretKeyBenchmarkTests = class
   private
     const
-      Password          = 'correct horse battery staple';
-      MessageSize       = 4 * 1024 * 1024;
-      BytesPerMebibyte  = 1024 * 1024;
+      Password              = 'correct horse battery staple';
+      MessageSize           = 4 * 1024 * 1024;
+      BytesPerMebibyte      = 1024 * 1024;
       MillisecondsPerSecond = 1000;
 
     procedure LogDuration(const Name: string; const Milliseconds: Double);
@@ -62,10 +62,10 @@ begin
   const IsOpened = TAesGcm.TryOpen(Key, Nonce, Sealed, nil, Opened);
   Watch.Stop;
 
-  const Elapsed          = Watch.Elapsed;
+  const Elapsed            = Watch.Elapsed;
   const ProcessedMebibytes = (2 * MessageSize) / BytesPerMebibyte;
-  const Throughput       = ProcessedMebibytes / (Elapsed.TotalMilliseconds / MillisecondsPerSecond);
-  const Timing           = Format('AES-256-GCM: %.1f MiB per second', [Throughput], TFormatSettings.Invariant);
+  const Throughput         = ProcessedMebibytes / (Elapsed.TotalMilliseconds / MillisecondsPerSecond);
+  const Timing             = Format('AES-256-GCM: %.1f MiB per second', [Throughput], TFormatSettings.Invariant);
   TTestSupport.Log(Timing);
   Assert.IsTrue(IsOpened);
 end;

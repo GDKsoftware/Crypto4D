@@ -39,6 +39,6 @@ Python; its `SOURCE.md` names the packages and versions.
 
 ## Pull requests
 
-One subject per pull request. Follow the style of the code around your change, and update the README when
-you change public behaviour. By contributing, you agree that your contribution is released under the
-[MIT License](LICENSE).
+One subject per pull request. Follow the style of the code around your change and the exceptions in
+[coding-rules.md](coding-rules.md), and update the README when you change public behaviour. By
+contributing, you agree that your contribution is released under the [MIT License](LICENSE).

@@ -20,6 +20,7 @@ for yourself whether that is enough for your use.
 | Ed25519 (RFC 8032) | `TEd25519` | Strict variant, see below |
 | X.509 certificates | `TX509CertificateInfo` | Parsing, and checking the signature with a given issuer key |
 | AES-256-GCM with a random nonce | `TAes256GcmEncryption` | Authenticated encryption of bytes and strings; picks the nonce for you |
+| AES-256-GCM with a password | `TAes256GcmEncryption` | `EncryptWithPassword`: the key comes from Argon2id; parameters and salt are stored in the message |
 | AES-GCM (NIST SP 800-38D) | `TAesGcm` | Keys of 128, 192 and 256 bits, a nonce of 96 bits that you supply, a tag of 128 bits |
 | Password hashing | `TPasswordHash` | Argon2id by default, bcrypt and PBKDF2-HMAC-SHA-256 on request; one string per hash |
 | Argon2 (RFC 9106) | `TArgon2` | Argon2id, Argon2i and Argon2d, version 1.3, bytes in and bytes out |
@@ -29,7 +30,9 @@ for yourself whether that is enough for your use.
 Supporting units: `Crypto4D.BigInteger` (non-negative integers of any size), `Crypto4D.Der` (a strict DER
 reader), `Crypto4D.X509`, `Crypto4D.Random` (random bytes from the operating system), `Crypto4D.Blake2b`
 (BLAKE2b without a key), `Crypto4D.Aes` (the AES block cipher, encryption direction only) and
-`Crypto4D.Bytes` (comparing and wiping byte arrays).
+`Crypto4D.Bytes` (comparing and wiping byte arrays). `TArgon2Variant` and `TArgon2Parameters` live in
+`Crypto4D.Argon2.Variant` and `Crypto4D.Argon2.Parameters`, `TPasswordHashLimits` in
+`Crypto4D.PasswordHash.Limits` and `TPasswordVerification` in `Crypto4D.PasswordHash.Verification`.
 
 There is no AES-CBC and no AES-CTR. Both encrypt without authenticating, and a ciphertext that an attacker
 can change unnoticed is the cause of padding oracle and bit flipping attacks. Use `TAes256GcmEncryption`.
@@ -57,10 +60,11 @@ the curve, a certificate that does not parse.
 - Argon2, bcrypt or PBKDF2 parameters outside the limits of the algorithm, and for `HashBcrypt` a password
   of more than 72 bytes or with the character `#0`
 
-Decrypting and verifying a password follow the same rule as verifying a signature. `TryDecrypt`, `TryOpen`
-and `TPasswordHash.Verify` return `False` for a message that was changed, a wrong key, a wrong password and
-a stored hash that is damaged or not supported. The message of an exception never holds a key, a password
-or plaintext.
+Decrypting and verifying a password follow the same rule as verifying a signature. `TryDecrypt`,
+`TryDecryptWithPassword`, `TryOpen` and `TPasswordHash.Verify` return `False` for a message that was
+changed, a wrong key, a wrong password, a stored hash that is damaged or not supported, and a hash or a
+message whose cost is above the limits (see [Limits for Verify](#limits-for-verify)). The message of an
+exception never holds a key, a password or plaintext.
 
 `ECrypto4DRandomError` is raised when the operating system cannot deliver random bytes for a key, a nonce
 or a salt.
@@ -231,26 +235,13 @@ the format: split off the first 12 bytes as nonce and the last 16 bytes as tag.
 Every message gets a fresh random nonce, so encrypting the same text twice gives two different results.
 `TryDecrypt` returns `False` when even one bit of the message was changed or when the key is another one.
 
-A password is not a key. To encrypt with a password, derive the key from it and store the salt next to the
-message:
+A password is not a key. To encrypt with a password, use `EncryptWithPassword`, described in the next
+section.
 
-```delphi
-uses
-  Crypto4D.Argon2,
-  Crypto4D.Random,
-  Crypto4D.Encryption;
-
-const Salt = TCryptoRandom.Bytes(16);
-const Key  = TArgon2.Derive(TArgon2Variant.Argon2id,
-                            TEncoding.UTF8.GetBytes(Password),
-                            Salt,
-                            TArgon2Parameters.Recommended,
-                            TAes256GcmEncryption.KeySize);
-```
-
-The optional `AssociatedData` of `Encrypt` binds a message to its context without storing that context in
-the message. Pass the id of the record a value belongs to, and a value that is copied to another record no
-longer decrypts there.
+The optional `AssociatedData` of `Encrypt` and `EncryptString` binds a message to its context without
+storing that context in the message. Pass the id of the record a value belongs to, and a value that is
+copied to another record no longer decrypts there. `TryDecrypt` and `TryDecryptString` have an overload
+that takes the same bytes.
 
 Limits:
 
@@ -258,6 +249,51 @@ Limits:
   the key before that.
 - A message is encrypted in memory as a whole. There is no streaming interface for large files.
 - A message is at most 2^36 - 32 bytes.
+
+### Encrypting with a password
+
+```delphi
+uses
+  Crypto4D.Encryption;
+
+const Encrypted = TAes256GcmEncryption.EncryptStringWithPassword(Password, Note);
+
+var Opened: string;
+const IsAuthentic = TAes256GcmEncryption.TryDecryptStringWithPassword(Password, Encrypted, Opened);
+```
+
+`EncryptWithPassword` derives a 256 bit key from the password with Argon2id under a fresh random salt and
+encrypts with AES-256-GCM under a fresh random nonce. The message carries everything that decrypting needs
+besides the password: the version of the format, the Argon2id parameters, the salt and the nonce. It is
+57 bytes longer than the plaintext (`PasswordOverhead`). `EncryptStringWithPassword` encrypts the UTF-8
+bytes of a text and returns the message as Base64 without line breaks; `TryDecryptWithPassword` and
+`TryDecryptStringWithPassword` reverse the two. All four take optional associated data, as `Encrypt` does.
+
+Without parameters the key comes from `TArgon2Parameters.Recommended` (19 MiB, 2 passes, 1 lane), the same
+cost as `TPasswordHash.Hash`. The overloads with a `TArgon2Parameters` take your own. Decrypting checks the
+version and the parameters against `TPasswordHashLimits` before Argon2id runs, so a message from outside
+cannot make your program spend more memory or time than the limits allow. A message made with parameters
+above `TPasswordHashLimits.Standard` needs the overload with limits.
+
+The format, version 1, with all numbers big-endian:
+
+| Offset | Size | Field |
+|--------|------|-------|
+| 0 | 1 | Version, `01` |
+| 1 | 4 | Argon2id memory in KiB (m) |
+| 5 | 4 | Argon2id passes (t) |
+| 9 | 4 | Argon2id lanes (p) |
+| 13 | 16 | Salt |
+| 29 | 12 | Nonce |
+| 41 | n | Ciphertext, as long as the plaintext |
+| 41 + n | 16 | Tag |
+
+The key is Argon2id version 19 of the UTF-8 bytes of the password and the salt, 32 bytes, without a secret
+value or associated data of its own. The associated data of AES-GCM is the header (bytes 0 up to 28)
+followed by the associated data of the caller, so a changed header does not decrypt. `TryDecryptWithPassword`
+returns `False` for a message shorter than 57 bytes and for any version other than 1; a later version can
+change everything after the first byte. The format is specific to Crypto4D. It borrows the idea of the
+scrypt recipient of age (the work factor and the salt travel with the message) but no other tool reads it.
 
 ### AES-GCM with your own nonce
 
@@ -331,13 +367,51 @@ Good to know:
 - bcrypt reads at most 72 bytes of a password. `HashBcrypt` raises for a longer password instead of
   cutting it off unnoticed. `Verify` cuts off at 72 bytes, as bcrypt itself does, so that existing hashes
   keep working.
-- The stored hash decides how much time and memory `Verify` takes. Pass only hashes from your own storage.
+- The stored hash decides how much time and memory `Verify` takes, up to the limits below.
 - `Verify` returns `False` for an Argon2 or PBKDF2 hash of fewer than 16 bytes.
 - The lanes of Argon2 are computed one after the other. A parallelism above 1 gives the correct hash but
   no speed.
 - The PBKDF2 string follows the PHC string format, as the Rust crate `pbkdf2` writes it. It is not the
   format of passlib (`$pbkdf2-sha256$29000$...`) or Django.
 - There is no pepper parameter on `TPasswordHash`. `TArgon2.Derive` has the secret value of RFC 9106.
+- `HashArgon2id` and `NeedsRehash` with your own parameters take a `TArgon2Parameters` from
+  `Crypto4D.Argon2.Parameters`.
+
+#### Limits for Verify
+
+A stored hash names its own cost. A hash that reaches `Verify` from outside, or a damaged row in a
+database, could ask for gigabytes of memory or hours of work. `Verify` therefore turns down a hash whose
+cost is above a limit, before it computes anything, and returns `False` for it. Without limits it uses
+`TPasswordHashLimits.Standard`:
+
+| Algorithm | Limit |
+|-----------|-------|
+| bcrypt | cost 16 |
+| Argon2 | 1 GiB of memory (m = 1048576), 10 passes, 16 lanes |
+| PBKDF2 | 10,000,000 iterations |
+
+These are well above the defaults of this library and of OWASP. The lanes of Argon2 are computed one after
+the other, so time and memory follow from m and t; the limit of 16 lanes keeps hashes made elsewhere with
+4 or 8 lanes working and turns down absurd values. Pass your own limits when your hashes are stronger, or
+to be stricter:
+
+```delphi
+var Limits := TPasswordHashLimits.Standard;
+Limits.MaximumBcryptCost := 13;
+const IsMatch = TPasswordHash.Verify(Password, StoredHash, Limits);
+```
+
+`TryVerify` tells why a password does not match. Its `out` parameter is a `TPasswordVerification`: `Match`,
+`Mismatch`, `Unsupported` (damaged, an unknown format, or parameters outside the limits of the algorithm)
+or `ExceedsLimits` (well formed, but above the limits; nothing was computed). Log `ExceedsLimits`, as it
+points at a hash that does not come from your own code or at limits that are too low. This is the same
+idea as the opslimit and memlimit of `crypto_pwhash_str_verify` in libsodium.
+
+```delphi
+var Outcome: TPasswordVerification;
+if not TPasswordHash.TryVerify(Password, StoredHash, Outcome) then
+  LogFailedLogin(UserName, Outcome);
+```
 
 ### Big integers
 
@@ -365,10 +439,33 @@ The code that does handle secrets is written as follows:
 - GHASH, the authentication part of GCM, multiplies with masks and without a table that the key indexes.
 - A GCM tag is checked before anything is decrypted, and tags and password hashes are compared without
   stopping at the first difference (`TByteArrays.AreEqual`).
-- Buffers that the library itself fills with key material are overwritten with zeros when it is done:
-  expanded AES keys, the GHASH key, keystream, the memory of Argon2, the Blowfish state of bcrypt, the
-  HMAC state of PBKDF2 and the UTF-8 copy of a password or of a text to encrypt.
-- Random bytes come from the operating system: `BCryptGenRandom` on Windows, `/dev/urandom` on Linux.
+- Buffers that the library itself allocates for secrets are overwritten with zeros before they are
+  released (see the list below).
+- Random bytes come from the operating system: `BCryptGenRandom` on Windows and `getrandom` on Linux. On
+  Linux a call waits until the kernel has seeded its generator once after boot, and it repeats a read that
+  a signal interrupts or that the kernel cuts short. When the operating system cannot deliver,
+  `ECrypto4DRandomError` is raised; there is no fallback.
+
+Overwritten with zeros when the library is done with them:
+
+- AES: the expanded key, the bitsliced state, the keystream and the mask of the tag. GHASH: the hash key
+  and the state.
+- Argon2: all of its memory, the input of the first digest (which holds the password, the salt, the secret
+  value and the associated data, written into one buffer), that digest, the inputs and the chained digests
+  of the variable-length hash, and the last block.
+- BLAKE2b: the state, the message block and the work vector.
+- bcrypt: the Blowfish subkeys and S-boxes, and the key with its terminating zero.
+- PBKDF2: the key, the digest of a password longer than 64 bytes, both padded keys, the `THashSHA2` records
+  of the inner and outer hash after every HMAC, the inner digest, every intermediate value U and every
+  output block. `THashSHA2` keeps its buffer and state inside the record, so clearing the record clears
+  them.
+- `TPasswordHash`, `TAes256GcmEncryption` and the password encryption: the UTF-8 copy of a password or of a
+  text to encrypt, the decrypted bytes behind `TryDecryptString` and `TryDecryptStringWithPassword`, and
+  the key that Argon2id derives from a password.
+
+A test replaces the memory manager while Argon2, PBKDF2, `TPasswordHash` and `TryDecryptWithPassword` run
+and checks that no heap block they release still holds the password, the derived key or an intermediate
+chain value.
 
 What it does not do:
 
@@ -377,9 +474,15 @@ What it does not do:
 - bcrypt looks up the Blowfish S-boxes with indexes that depend on the password, and Argon2id reads memory
   at addresses that depend on the password after its first half pass. Both follow from how these algorithms
   are defined.
-- A Delphi `string` cannot be wiped reliably. The password or text you pass in, and the key you hold in a
-  `TBytes`, stay in memory until you overwrite them or the memory is reused. Call `TByteArrays.Wipe` on
-  your own key buffers when you are done with them.
+- A Delphi `string` cannot be wiped reliably. The password or text you pass in, the text that
+  `TryDecryptString` returns, and the key you hold in a `TBytes`, stay in memory until you overwrite them or
+  the memory is reused. Call `TByteArrays.Wipe` on your own key buffers and on decrypted bytes when you are
+  done with them.
+- Local variables on the stack are not wiped where the code is not the library's own or where wiping would
+  cost too much: the message schedule and working variables inside the SHA-256 compression of
+  `System.Hash`, and the temporary blocks of the Argon2 compression function. The stack is reused by the
+  next call, but until then a copy can remain there.
+- The hash that `Verify` computes is not wiped. It equals the stored hash when the password is right.
 - Memory is not locked, so the operating system can write it to the page file or to a crash dump.
 
 ## Testing
@@ -437,6 +540,13 @@ What the tests cover:
 - Password hash strings: 27 Argon2id strings made by `cryptography` and the bcrypt strings above must
   verify with the right password and must not verify with another one. 35 damaged or unsupported strings
   must be rejected.
+- Limits: for each limit, a hash exactly at the limit verifies and a hash one step above it is turned down
+  with `ExceedsLimits`, also for an Argon2 hash that asks for 2 TiB, which would raise `EOutOfMemory` if it
+  were computed.
+- Encrypting with a password: the round trip, a wrong password, a changed byte in every field of the
+  format, unknown versions, parameters above the limits, and messages that are too short.
+- Wiping: the heap check described under [Secrets and side channels](#secrets-and-side-channels).
+- Base64 decoding of password hash strings: every one of the 65536 UTF-16 code units, for both alphabets.
 
 The vectors are in `tests\vectors`. Every folder there has a `SOURCE.md` that says where the data comes
 from.

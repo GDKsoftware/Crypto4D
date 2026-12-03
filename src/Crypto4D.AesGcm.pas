@@ -29,10 +29,10 @@ type
                                    const Nonce, Source: TBytes;
                                    const Count: NativeInt;
                                    const Target: TBytes); static;
-    class function CounterBlocks(const Nonce: TBytes; const FirstCounter: UInt64): TAesBlockQuartet; static;
     class function ComputeTag(const Cipher: TAesBlockCipher;
                               const Nonce, AssociatedData, Ciphertext: TBytes;
                               const CiphertextSize: NativeInt): TBytes; static;
+    class function CounterBlocks(const Nonce: TBytes; const FirstCounter: UInt64): TAesBlockQuartet; static;
 
   public
     const
@@ -175,21 +175,6 @@ begin
   FillChar(Keystream, SizeOf(Keystream), 0);
 end;
 
-class function TAesGcm.CounterBlocks(const Nonce: TBytes; const FirstCounter: UInt64): TAesBlockQuartet;
-begin
-  for var Block := 0 to BlocksPerQuartet - 1 do
-  begin
-    const First   = Block * BlockSize;
-    const Counter = UInt32(FirstCounter + UInt64(Block));
-
-    Move(Nonce[0], Result[First], NonceSize);
-    Result[First + NonceSize]     := Byte(Counter shr 24);
-    Result[First + NonceSize + 1] := Byte(Counter shr 16);
-    Result[First + NonceSize + 2] := Byte(Counter shr 8);
-    Result[First + NonceSize + 3] := Byte(Counter);
-  end;
-end;
-
 class function TAesGcm.ComputeTag(const Cipher: TAesBlockCipher;
                                   const Nonce, AssociatedData, Ciphertext: TBytes;
                                   const CiphertextSize: NativeInt): TBytes;
@@ -216,6 +201,21 @@ begin
   finally
     Hash.Wipe;
     FillChar(HashKey, SizeOf(HashKey), 0);
+  end;
+end;
+
+class function TAesGcm.CounterBlocks(const Nonce: TBytes; const FirstCounter: UInt64): TAesBlockQuartet;
+begin
+  for var Block := 0 to BlocksPerQuartet - 1 do
+  begin
+    const First   = Block * BlockSize;
+    const Counter = UInt32(FirstCounter + UInt64(Block));
+
+    Move(Nonce[0], Result[First], NonceSize);
+    Result[First + NonceSize]     := Byte(Counter shr 24);
+    Result[First + NonceSize + 1] := Byte(Counter shr 16);
+    Result[First + NonceSize + 2] := Byte(Counter shr 8);
+    Result[First + NonceSize + 3] := Byte(Counter);
   end;
 end;
 
