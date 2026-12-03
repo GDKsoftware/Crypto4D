@@ -16,6 +16,7 @@ type
     const
       HashBlockSize = 64;
       DigestSize    = 32;
+      CounterSize   = 4;
       InnerPadByte  = $36;
       OuterPadByte  = $5C;
 
@@ -26,12 +27,12 @@ type
     class procedure GuardArguments(const Iterations, OutputSize: Integer); static;
     class function BlockKey(const Password: TBytes): TBytes; static;
     class function PaddedKey(const Key: TBytes; const PadByte: Byte): TBytes; static;
-    class function BigEndian32(const Value: UInt32): TBytes; static;
+    class function FirstInput(const Salt: TBytes; const BlockNumber: UInt32): TBytes; static;
     class procedure WipeState(var State: THashSHA2); static;
 
     constructor Create(const Password: TBytes);
-    function Mac(const First, Second: TBytes): TBytes;
     function DeriveBlock(const Salt: TBytes; const BlockNumber: UInt32; const Iterations: Integer): TBytes;
+    function Mac(const Data: TBytes): TBytes;
     procedure Wipe;
 
   public
@@ -46,6 +47,8 @@ type
     /// <returns>OutputSize bytes.</returns>
     /// <exception cref="ECrypto4DArgumentError">Iterations or OutputSize is smaller than 1.</exception>
     class function Derive(const Password, Salt: TBytes; const Iterations, OutputSize: Integer): TBytes; static;
+
+    destructor Destroy; override;
   end;
 
 implementation
@@ -53,7 +56,8 @@ implementation
 uses
   System.Math,
   Crypto4D.Errors,
-  Crypto4D.Bytes;
+  Crypto4D.Bytes,
+  Crypto4D.ByteOrder;
 
 resourcestring
   TooFewIterations = 'PBKDF2 needs at least 1 iteration, but got %d';
@@ -79,7 +83,6 @@ begin
       Inc(BlockNumber);
     end;
   finally
-    Computation.Wipe;
     Computation.Free;
   end;
 end;
@@ -113,6 +116,12 @@ begin
   TByteArrays.Wipe(OuterPad);
 end;
 
+destructor TPbkdf2HmacSha256.Destroy;
+begin
+  Wipe;
+  inherited Destroy;
+end;
+
 class function TPbkdf2HmacSha256.BlockKey(const Password: TBytes): TBytes;
 begin
   const FitsInBlock = (Length(Password) <= HashBlockSize);
@@ -131,10 +140,7 @@ end;
 class function TPbkdf2HmacSha256.PaddedKey(const Key: TBytes; const PadByte: Byte): TBytes;
 begin
   SetLength(Result, HashBlockSize);
-  for var Index := 0 to HashBlockSize - 1 do
-  begin
-    Result[Index] := PadByte;
-  end;
+  FillChar(Result[0], HashBlockSize, PadByte);
 
   for var Index := 0 to High(Key) do
   begin
@@ -142,15 +148,17 @@ begin
   end;
 end;
 
-function TPbkdf2HmacSha256.DeriveBlock(const Salt: TBytes; const BlockNumber: UInt32; const Iterations: Integer): TBytes;
+function TPbkdf2HmacSha256.DeriveBlock(const Salt: TBytes;
+                                       const BlockNumber: UInt32;
+                                       const Iterations: Integer): TBytes;
 begin
-  const Counter = BigEndian32(BlockNumber);
-  var Link      := Mac(Salt, Counter);
+  const First = FirstInput(Salt, BlockNumber);
+  var Link    := Mac(First);
   Result := Copy(Link);
 
   for var Iteration := 2 to Iterations do
   begin
-    const NextLink = Mac(Link, nil);
+    const NextLink = Mac(Link);
     TByteArrays.Wipe(Link);
     Link := NextLink;
     for var Index := 0 to DigestSize - 1 do
@@ -161,11 +169,21 @@ begin
   TByteArrays.Wipe(Link);
 end;
 
-function TPbkdf2HmacSha256.Mac(const First, Second: TBytes): TBytes;
+class function TPbkdf2HmacSha256.FirstInput(const Salt: TBytes; const BlockNumber: UInt32): TBytes;
+begin
+  const SaltSize = Length(Salt);
+  SetLength(Result, SaltSize + CounterSize);
+
+  const HasSalt = (SaltSize > 0);
+  if HasSalt then
+    Move(Salt[0], Result[0], SaltSize);
+  TByteOrder.StoreBigEndian32(BlockNumber, Result, SaltSize);
+end;
+
+function TPbkdf2HmacSha256.Mac(const Data: TBytes): TBytes;
 begin
   var Inner := FInnerStart;
-  Inner.Update(First);
-  Inner.Update(Second);
+  Inner.Update(Data);
   const InnerDigest = Inner.HashAsBytes;
 
   var Outer := FOuterStart;
@@ -175,11 +193,6 @@ begin
   TByteArrays.Wipe(InnerDigest);
   WipeState(Inner);
   WipeState(Outer);
-end;
-
-class function TPbkdf2HmacSha256.BigEndian32(const Value: UInt32): TBytes;
-begin
-  Result := TBytes.Create(Byte(Value shr 24), Byte(Value shr 16), Byte(Value shr 8), Byte(Value));
 end;
 
 class procedure TPbkdf2HmacSha256.WipeState(var State: THashSHA2);

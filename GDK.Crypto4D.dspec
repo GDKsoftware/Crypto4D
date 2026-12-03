@@ -37,6 +37,7 @@ templates:
   - name: default
     source:
       - src: ./src/*.pas
+      - src: ./src/*.inc
       - src: ./packages/Crypto4D.dpk
       - src: ./packages/Crypto4D.dproj
     build:

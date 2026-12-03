@@ -7,6 +7,10 @@ type
   ///   Bit operations on 64 bit words that BLAKE2b and Argon2 share.
   /// </summary>
   TBits64 = class
+  private
+    const
+      BitsPerWord = 64;
+
   public
     /// <summary>
     ///   Rotates a word to the right.
@@ -20,7 +24,7 @@ implementation
 
 class function TBits64.RotateRight(const Value: UInt64; const Count: Integer): UInt64;
 begin
-  Result := (Value shr Count) or (Value shl (64 - Count));
+  Result := (Value shr Count) or (Value shl (BitsPerWord - Count));
 end;
 
 end.

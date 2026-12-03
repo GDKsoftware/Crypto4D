@@ -76,7 +76,8 @@ begin
                                                   Test.GetValue<Integer>('iterationCount'),
                                                   Test.GetValue<Integer>('dkLen'));
 
-        Tally.Add(Format('tcId %d', [Test.GetValue<Integer>('tcId')]), IsValid, TTestSupport.BytesToHex(Actual) = Expected);
+        const CaseName = Format('tcId %d', [Test.GetValue<Integer>('tcId')]);
+        Tally.Add(CaseName, IsValid, TTestSupport.BytesToHex(Actual) = Expected);
       end;
     end;
 

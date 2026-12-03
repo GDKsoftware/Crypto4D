@@ -12,17 +12,24 @@ type
   /// </summary>
   TBlake2b = class
   private
+    const
+      BlockSize          = 128;
+      BytesPerWord       = 8;
+      StateWordCount     = 8;
+      BlockWordCount     = 16;
+      RoundCount         = 12;
+      CounterWordIndex   = 12;
+      FinalFlagWordIndex = 14;
+      ParameterBase      = UInt64($01010000);
+
     type
-      TState      = array [0 .. 7] of UInt64;
-      TBlock      = array [0 .. 15] of UInt64;
-      TWorkVector = array [0 .. 15] of UInt64;
+      TState      = array [0 .. StateWordCount - 1] of UInt64;
+      TBlock      = array [0 .. BlockWordCount - 1] of UInt64;
+      TWorkVector = array [0 .. BlockWordCount - 1] of UInt64;
+      TBlockBytes = array [0 .. BlockSize - 1] of Byte;
+      TStateBytes = array [0 .. (StateWordCount * BytesPerWord) - 1] of Byte;
 
     const
-      BlockSize     = 128;
-      BytesPerWord  = 8;
-      BitsPerByte   = 8;
-      RoundCount    = 12;
-      ParameterBase = UInt64($01010000);
       InitialState: TState = (
         UInt64($6A09E667F3BCC908), UInt64($BB67AE8584CAA73B), UInt64($3C6EF372FE94F82B), UInt64($A54FF53A5F1D36F1),
         UInt64($510E527FADE682D1), UInt64($9B05688C2B3E6C1F), UInt64($1F83D9ABFB41BD6B), UInt64($5BE0CD19137E2179));
@@ -39,7 +46,11 @@ type
         (10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0));
 
     class function LoadBlock(const Message: TBytes; const Offset: NativeInt; const Count: Integer): TBlock; static;
-    class procedure Compress(const Block: TBlock; const ByteCount: UInt64; const IsLastBlock: Boolean; var State: TState); static;
+    class function DigestOf(const State: TState; const DigestSize: Integer): TBytes; static;
+    class procedure Compress(const Block: TBlock;
+                             const ByteCount: UInt64;
+                             const IsLastBlock: Boolean;
+                             var State: TState); static;
     class procedure Mix(const First, Second: UInt64; var A, B, C, D: UInt64); static; inline;
 
   public
@@ -60,7 +71,8 @@ type
 implementation
 
 uses
-  Crypto4D.Errors;
+  Crypto4D.Errors,
+  Crypto4D.ByteOrder;
 
 resourcestring
   UnsupportedDigestSize = 'A BLAKE2b digest must be from 1 up to %d bytes, but %d bytes were asked for';
@@ -88,13 +100,7 @@ begin
   Block := LoadBlock(Message, Offset, LastBlockSize);
   Compress(Block, UInt64(MessageSize), True, State);
 
-  SetLength(Result, DigestSize);
-  for var Index := 0 to DigestSize - 1 do
-  begin
-    const Word  = State[Index div BytesPerWord];
-    const Shift = (Index mod BytesPerWord) * BitsPerByte;
-    Result[Index] := Byte(Word shr Shift);
-  end;
+  Result := DigestOf(State, DigestSize);
 
   FillChar(Block, SizeOf(Block), 0);
   FillChar(State, SizeOf(State), 0);
@@ -102,49 +108,71 @@ end;
 
 class function TBlake2b.LoadBlock(const Message: TBytes; const Offset: NativeInt; const Count: Integer): TBlock;
 begin
-  FillChar(Result, SizeOf(Result), 0);
-  for var Index := 0 to Count - 1 do
+  var Bytes: TBlockBytes;
+  FillChar(Bytes, SizeOf(Bytes), 0);
+  const HasContent = (Count > 0);
+  if HasContent then
+    Move(Message[Offset], Bytes[0], Count);
+
+  for var Index := Low(Result) to High(Result) do
   begin
-    const WordIndex = Index div BytesPerWord;
-    const Shift     = (Index mod BytesPerWord) * BitsPerByte;
-    Result[WordIndex] := Result[WordIndex] or (UInt64(Message[Offset + Index]) shl Shift);
+    Result[Index] := TByteOrder.LoadLittleEndian64(Bytes, Index * BytesPerWord);
   end;
+
+  FillChar(Bytes, SizeOf(Bytes), 0);
 end;
 
-class procedure TBlake2b.Compress(const Block: TBlock; const ByteCount: UInt64; const IsLastBlock: Boolean; var State: TState);
+class function TBlake2b.DigestOf(const State: TState; const DigestSize: Integer): TBytes;
+begin
+  var Bytes: TStateBytes;
+  for var Index := Low(State) to High(State) do
+  begin
+    TByteOrder.StoreLittleEndian64(State[Index], Bytes, Index * BytesPerWord);
+  end;
+
+  SetLength(Result, DigestSize);
+  Move(Bytes[0], Result[0], DigestSize);
+
+  FillChar(Bytes, SizeOf(Bytes), 0);
+end;
+
+{$I Crypto4D.OverflowOff.inc}
+class procedure TBlake2b.Compress(const Block: TBlock;
+                                  const ByteCount: UInt64;
+                                  const IsLastBlock: Boolean;
+                                  var State: TState);
 begin
   var Work: TWorkVector;
   for var Index := Low(State) to High(State) do
   begin
-    Work[Index]     := State[Index];
-    Work[Index + 8] := InitialState[Index];
+    Work[Index]                  := State[Index];
+    Work[Index + StateWordCount] := InitialState[Index];
   end;
-  Work[12] := Work[12] xor ByteCount;
+  Work[CounterWordIndex] := Work[CounterWordIndex] xor ByteCount;
   if IsLastBlock then
-    Work[14] := not Work[14];
+    Work[FinalFlagWordIndex] := not Work[FinalFlagWordIndex];
 
   for var Round := 0 to RoundCount - 1 do
   begin
-    const Schedule = Round mod Length(MessageSchedule);
+    const S = Round mod Length(MessageSchedule);
 
-    Mix(Block[MessageSchedule[Schedule, 0]], Block[MessageSchedule[Schedule, 1]], Work[0], Work[4], Work[8], Work[12]);
-    Mix(Block[MessageSchedule[Schedule, 2]], Block[MessageSchedule[Schedule, 3]], Work[1], Work[5], Work[9], Work[13]);
-    Mix(Block[MessageSchedule[Schedule, 4]], Block[MessageSchedule[Schedule, 5]], Work[2], Work[6], Work[10], Work[14]);
-    Mix(Block[MessageSchedule[Schedule, 6]], Block[MessageSchedule[Schedule, 7]], Work[3], Work[7], Work[11], Work[15]);
-    Mix(Block[MessageSchedule[Schedule, 8]], Block[MessageSchedule[Schedule, 9]], Work[0], Work[5], Work[10], Work[15]);
-    Mix(Block[MessageSchedule[Schedule, 10]], Block[MessageSchedule[Schedule, 11]], Work[1], Work[6], Work[11], Work[12]);
-    Mix(Block[MessageSchedule[Schedule, 12]], Block[MessageSchedule[Schedule, 13]], Work[2], Work[7], Work[8], Work[13]);
-    Mix(Block[MessageSchedule[Schedule, 14]], Block[MessageSchedule[Schedule, 15]], Work[3], Work[4], Work[9], Work[14]);
+    Mix(Block[MessageSchedule[S, 0]], Block[MessageSchedule[S, 1]], Work[0], Work[4], Work[8], Work[12]);
+    Mix(Block[MessageSchedule[S, 2]], Block[MessageSchedule[S, 3]], Work[1], Work[5], Work[9], Work[13]);
+    Mix(Block[MessageSchedule[S, 4]], Block[MessageSchedule[S, 5]], Work[2], Work[6], Work[10], Work[14]);
+    Mix(Block[MessageSchedule[S, 6]], Block[MessageSchedule[S, 7]], Work[3], Work[7], Work[11], Work[15]);
+    Mix(Block[MessageSchedule[S, 8]], Block[MessageSchedule[S, 9]], Work[0], Work[5], Work[10], Work[15]);
+    Mix(Block[MessageSchedule[S, 10]], Block[MessageSchedule[S, 11]], Work[1], Work[6], Work[11], Work[12]);
+    Mix(Block[MessageSchedule[S, 12]], Block[MessageSchedule[S, 13]], Work[2], Work[7], Work[8], Work[13]);
+    Mix(Block[MessageSchedule[S, 14]], Block[MessageSchedule[S, 15]], Work[3], Work[4], Work[9], Work[14]);
   end;
 
   for var Index := Low(State) to High(State) do
   begin
-    State[Index] := State[Index] xor Work[Index] xor Work[Index + 8];
+    State[Index] := State[Index] xor Work[Index] xor Work[Index + StateWordCount];
   end;
   FillChar(Work, SizeOf(Work), 0);
 end;
 
-{$IFOPT Q+}{$DEFINE CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS OFF}{$ENDIF}
 class procedure TBlake2b.Mix(const First, Second: UInt64; var A, B, C, D: UInt64);
 begin
   A := A + B + First;
@@ -156,6 +184,6 @@ begin
   C := C + D;
   B := TBits64.RotateRight(B xor C, 63);
 end;
-{$IFDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS ON}{$UNDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$ENDIF}
+{$I Crypto4D.OverflowRestore.inc}
 
 end.

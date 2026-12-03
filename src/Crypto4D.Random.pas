@@ -5,23 +5,30 @@ interface
 uses
   System.SysUtils;
 
+{$IF not (Defined(MSWINDOWS) or Defined(LINUX))}
+  {$MESSAGE ERROR 'Crypto4D.Random reads random bytes on Windows and Linux only'}
+{$ENDIF}
+
 type
   /// <summary>
   ///   Random bytes from the generator of the operating system: BCryptGenRandom on Windows and getrandom on
   ///   Linux. Suitable for keys, nonces and salts. On Linux a call waits until the kernel has seeded its
-  ///   generator once after boot; it never returns bytes from an unseeded generator.
+  ///   generator once after boot; it never returns bytes from an unseeded generator. Other platforms do not
+  ///   compile.
   /// </summary>
   TCryptoRandom = class
   private
     const
       {$IFDEF MSWINDOWS}
+      NoAlgorithmHandle           = 0;
       UseSystemPreferredGenerator = $00000002;
-      {$ELSE}
+      {$ENDIF}
+      {$IFDEF LINUX}
       WaitForSeededGenerator = 0;
       {$ENDIF}
 
     class procedure Fill(const Buffer: TBytes); static;
-    {$IFNDEF MSWINDOWS}
+    {$IFDEF LINUX}
     class procedure RaiseUnlessInterrupted; static;
     {$ENDIF}
 
@@ -40,7 +47,8 @@ implementation
 uses
   {$IFDEF MSWINDOWS}
   Winapi.Windows,
-  {$ELSE}
+  {$ENDIF}
+  {$IFDEF LINUX}
   Posix.Base,
   Posix.Errno,
   {$ENDIF}
@@ -50,14 +58,16 @@ resourcestring
   NegativeCount = 'The number of random bytes must not be negative, but it is %d';
   {$IFDEF MSWINDOWS}
   GeneratorFailed = 'BCryptGenRandom failed with status 0x%.8x';
-  {$ELSE}
+  {$ENDIF}
+  {$IFDEF LINUX}
   GeneratorFailed = 'getrandom failed with error %d: %s';
   {$ENDIF}
 
 {$IFDEF MSWINDOWS}
 function BCryptGenRandom(Algorithm: THandle; Buffer: PByte; BufferSize: ULONG; Flags: ULONG): LONG; stdcall;
   external 'bcrypt.dll' name 'BCryptGenRandom';
-{$ELSE}
+{$ENDIF}
+{$IFDEF LINUX}
 function getrandom(Buffer: Pointer; Count: NativeUInt; Flags: Cardinal): NativeInt; cdecl;
   external libc name 'getrandom';
 {$ENDIF}
@@ -79,12 +89,17 @@ end;
 {$IFDEF MSWINDOWS}
 class procedure TCryptoRandom.Fill(const Buffer: TBytes);
 begin
-  const Status    = BCryptGenRandom(0, PByte(Buffer), ULONG(Length(Buffer)), UseSystemPreferredGenerator);
+  const Status    = BCryptGenRandom(NoAlgorithmHandle,
+                                    PByte(Buffer),
+                                    ULONG(Length(Buffer)),
+                                    UseSystemPreferredGenerator);
   const HasFailed = (Status <> 0);
   if HasFailed then
     raise ECrypto4DRandomError.CreateFmt(GeneratorFailed, [Status]);
 end;
-{$ELSE}
+{$ENDIF}
+
+{$IFDEF LINUX}
 class procedure TCryptoRandom.Fill(const Buffer: TBytes);
 begin
   const Total = Length(Buffer);

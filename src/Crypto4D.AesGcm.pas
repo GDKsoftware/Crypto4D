@@ -21,8 +21,9 @@ type
       BlocksPerQuartet    = 4;
       FirstMessageCounter = 2;
       TagCounter          = 1;
+      CounterBits         = 32;
+      MaximumBlockCount   = (Int64(1) shl CounterBits) - FirstMessageCounter;
 
-    class procedure GuardKey(const Key: TBytes); static;
     class procedure GuardNonce(const Nonce: TBytes); static;
     class procedure GuardPlaintextSize(const Size: Int64); static;
     class procedure ApplyKeystream(const Cipher: TAesBlockCipher;
@@ -38,7 +39,7 @@ type
     const
       NonceSize            = 12;
       TagSize              = 16;
-      MaximumPlaintextSize = Int64(68719476704);
+      MaximumPlaintextSize = MaximumBlockCount * BlockSize;
 
     /// <summary>
     ///   Encrypts and authenticates a message.
@@ -73,16 +74,16 @@ uses
   System.Math,
   Crypto4D.Errors,
   Crypto4D.Bytes,
+  Crypto4D.ByteOrder,
   Crypto4D.Ghash;
 
 resourcestring
-  UnsupportedKeySize   = 'An AES-GCM key must be 16, 24 or 32 bytes, but this one is %d bytes';
   UnsupportedNonceSize = 'An AES-GCM nonce must be %d bytes, but this one is %d bytes';
   PlaintextTooLong     = 'AES-GCM encrypts at most %d bytes under one nonce, but this message is %d bytes';
 
 class function TAesGcm.Seal(const Key, Nonce, Plaintext, AssociatedData: TBytes): TBytes;
 begin
-  GuardKey(Key);
+  TAesBlockCipher.GuardKey(Key);
   GuardNonce(Nonce);
   const PlaintextSize = Length(Plaintext);
   GuardPlaintextSize(PlaintextSize);
@@ -102,7 +103,7 @@ end;
 class function TAesGcm.TryOpen(const Key, Nonce, Sealed, AssociatedData: TBytes; out Plaintext: TBytes): Boolean;
 begin
   Plaintext := nil;
-  GuardKey(Key);
+  TAesBlockCipher.GuardKey(Key);
   GuardNonce(Nonce);
 
   const CiphertextSize = Length(Sealed) - TagSize;
@@ -111,11 +112,13 @@ begin
   if not HasValidSize then
     Exit(False);
 
-  var Cipher := TAesBlockCipher.Create(Key);
+  var Cipher               := TAesBlockCipher.Create(Key);
+  var ExpectedTag: TBytes := nil;
   try
-    const ExpectedTag = ComputeTag(Cipher, Nonce, AssociatedData, Sealed, CiphertextSize);
-    const ActualTag   = Copy(Sealed, CiphertextSize, TagSize);
-    const TagMatches  = TByteArrays.AreEqual(ExpectedTag, ActualTag);
+    ExpectedTag := ComputeTag(Cipher, Nonce, AssociatedData, Sealed, CiphertextSize);
+
+    const ActualTag  = Copy(Sealed, CiphertextSize, TagSize);
+    const TagMatches = TByteArrays.AreEqual(ExpectedTag, ActualTag);
     if not TagMatches then
       Exit(False);
 
@@ -123,15 +126,9 @@ begin
     ApplyKeystream(Cipher, Nonce, Sealed, CiphertextSize, Plaintext);
     Result := True;
   finally
+    TByteArrays.Wipe(ExpectedTag);
     Cipher.Wipe;
   end;
-end;
-
-class procedure TAesGcm.GuardKey(const Key: TBytes);
-begin
-  const KeySize = Length(Key);
-  if not TAesBlockCipher.IsSupportedKeySize(KeySize) then
-    raise ECrypto4DArgumentError.CreateFmt(UnsupportedKeySize, [KeySize]);
 end;
 
 class procedure TAesGcm.GuardNonce(const Nonce: TBytes);
@@ -187,7 +184,7 @@ begin
     Hash.Update(AssociatedData, AssociatedDataSize);
     Hash.Update(Ciphertext, CiphertextSize);
     Hash.UpdateLengths(UInt64(AssociatedDataSize), UInt64(CiphertextSize));
-    const Digest = Hash.Digest;
+    var Digest := Hash.Digest;
 
     const Counters = CounterBlocks(Nonce, TagCounter);
     var TagMask    := Cipher.EncryptQuartet(Counters);
@@ -198,6 +195,7 @@ begin
       Result[Index] := Digest[Index] xor TagMask[Index];
     end;
     FillChar(TagMask, SizeOf(TagMask), 0);
+    FillChar(Digest, SizeOf(Digest), 0);
   finally
     Hash.Wipe;
     FillChar(HashKey, SizeOf(HashKey), 0);
@@ -212,10 +210,7 @@ begin
     const Counter = UInt32(FirstCounter + UInt64(Block));
 
     Move(Nonce[0], Result[First], NonceSize);
-    Result[First + NonceSize]     := Byte(Counter shr 24);
-    Result[First + NonceSize + 1] := Byte(Counter shr 16);
-    Result[First + NonceSize + 2] := Byte(Counter shr 8);
-    Result[First + NonceSize + 3] := Byte(Counter);
+    TByteOrder.StoreBigEndian32(Counter, Result, First + NonceSize);
   end;
 end;
 

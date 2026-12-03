@@ -45,10 +45,10 @@ type
     procedure IsSupportedKeySize_PerSize_ReturnsExpected(const KeySize: Integer; const Expected: Boolean);
 
     [Test]
-    procedure EncryptBlock_AfterWipe_RaisesArgumentError;
+    procedure EncryptBlock_AfterWipe_RaisesStateError;
 
     [Test]
-    procedure EncryptBlock_CipherNeverCreated_RaisesArgumentError;
+    procedure EncryptBlock_CipherNeverCreated_RaisesStateError;
   end;
 
 implementation
@@ -117,14 +117,15 @@ begin
     ECrypto4DArgumentError);
 end;
 
-procedure TAesBlockCipherTests.IsSupportedKeySize_PerSize_ReturnsExpected(const KeySize: Integer; const Expected: Boolean);
+procedure TAesBlockCipherTests.IsSupportedKeySize_PerSize_ReturnsExpected(const KeySize: Integer;
+                                                                          const Expected: Boolean);
 begin
   const Actual = TAesBlockCipher.IsSupportedKeySize(KeySize);
 
   Assert.AreEqual(Expected, Actual);
 end;
 
-procedure TAesBlockCipherTests.EncryptBlock_AfterWipe_RaisesArgumentError;
+procedure TAesBlockCipherTests.EncryptBlock_AfterWipe_RaisesStateError;
 begin
   var Cipher := TAesBlockCipher.Create(TTestSupport.HexToBytes(Aes256Key));
   const Block = BlockOf(Fips197Plaintext);
@@ -135,10 +136,10 @@ begin
     begin
       Cipher.EncryptBlock(Block);
     end,
-    ECrypto4DArgumentError);
+    ECrypto4DStateError);
 end;
 
-procedure TAesBlockCipherTests.EncryptBlock_CipherNeverCreated_RaisesArgumentError;
+procedure TAesBlockCipherTests.EncryptBlock_CipherNeverCreated_RaisesStateError;
 begin
   const Cipher = Default(TAesBlockCipher);
   const Block  = BlockOf(Fips197Plaintext);
@@ -148,7 +149,7 @@ begin
     begin
       Cipher.EncryptBlock(Block);
     end,
-    ECrypto4DArgumentError);
+    ECrypto4DStateError);
 end;
 
 end.

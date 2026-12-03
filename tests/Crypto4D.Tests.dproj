@@ -92,6 +92,7 @@
         <DCCReference Include="..\src\Crypto4D.Ed25519.pas"/>
         <DCCReference Include="..\src\Crypto4D.X509.pas"/>
         <DCCReference Include="..\src\Crypto4D.Random.pas"/>
+        <DCCReference Include="..\src\Crypto4D.ByteOrder.pas"/>
         <DCCReference Include="..\src\Crypto4D.Aes.pas"/>
         <DCCReference Include="..\src\Crypto4D.Ghash.pas"/>
         <DCCReference Include="..\src\Crypto4D.AesGcm.pas"/>

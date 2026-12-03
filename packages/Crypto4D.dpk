@@ -47,6 +47,7 @@ contains
   Crypto4D.Ed25519 in '..\src\Crypto4D.Ed25519.pas',
   Crypto4D.X509 in '..\src\Crypto4D.X509.pas',
   Crypto4D.Random in '..\src\Crypto4D.Random.pas',
+  Crypto4D.ByteOrder in '..\src\Crypto4D.ByteOrder.pas',
   Crypto4D.Aes in '..\src\Crypto4D.Aes.pas',
   Crypto4D.Ghash in '..\src\Crypto4D.Ghash.pas',
   Crypto4D.AesGcm in '..\src\Crypto4D.AesGcm.pas',

@@ -17,6 +17,7 @@ type
       HighestCount    = 600;
       MoreThanOneCall = 40 * 1024 * 1024;
       TailSize        = 1024;
+      KeySize         = 32;
 
   public
     [Test]
@@ -75,8 +76,8 @@ end;
 
 procedure TCryptoRandomTests.Bytes_TwoCalls_ReturnDifferentBytes;
 begin
-  const First  = TCryptoRandom.Bytes(32);
-  const Second = TCryptoRandom.Bytes(32);
+  const First  = TCryptoRandom.Bytes(KeySize);
+  const Second = TCryptoRandom.Bytes(KeySize);
 
   Assert.AreNotEqual(TTestSupport.BytesToHex(First), TTestSupport.BytesToHex(Second));
 end;

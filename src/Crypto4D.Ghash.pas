@@ -33,8 +33,7 @@ type
       FState: TFieldElement;
 
     class function LoadElement(const Block: TAesBlock): TFieldElement; static;
-    class function LoadHalf(const Block: TAesBlock; const Offset: Integer): UInt64; static;
-    class procedure StoreHalf(const Value: UInt64; const Offset: Integer; var Block: TAesBlock); static;
+    class function BlockOf(const High, Low: UInt64): TAesBlock; static;
     class function MultiplyByX(const Element: TFieldElement): TFieldElement; static;
     class function MaskOfBit(const Bit: UInt64): UInt64; static; inline;
     procedure AbsorbBlock(const Block: TAesBlock);
@@ -73,20 +72,24 @@ type
 implementation
 
 uses
-  System.Math;
+  System.Math,
+  Crypto4D.ByteOrder;
 
 class function TGhash.Create(const HashKey: TAesBlock): TGhash;
 begin
   Result.FState := Default(TFieldElement);
 
   var Multiple := LoadElement(HashKey);
+  var Next: TFieldElement;
   for var Index := 0 to BitsPerElement - 1 do
   begin
     Result.FKeyMultiples[Index] := Multiple;
-    Multiple := MultiplyByX(Multiple);
+    Next     := MultiplyByX(Multiple);
+    Multiple := Next;
   end;
 
   Multiple := Default(TFieldElement);
+  Next     := Default(TFieldElement);
 end;
 
 procedure TGhash.Update(const Data: TBytes; const Count: NativeInt);
@@ -105,17 +108,16 @@ end;
 
 procedure TGhash.UpdateLengths(const AssociatedDataSize, CiphertextSize: UInt64);
 begin
-  var Block: TAesBlock;
-  StoreHalf(AssociatedDataSize shl 3, 0, Block);
-  StoreHalf(CiphertextSize shl 3, BytesPerHalf, Block);
+  const AssociatedDataBits = AssociatedDataSize * BitsPerByte;
+  const CiphertextBits     = CiphertextSize * BitsPerByte;
+  const Block              = BlockOf(AssociatedDataBits, CiphertextBits);
 
   AbsorbBlock(Block);
 end;
 
 function TGhash.Digest: TAesBlock;
 begin
-  StoreHalf(FState.High, 0, Result);
-  StoreHalf(FState.Low, BytesPerHalf, Result);
+  Result := BlockOf(FState.High, FState.Low);
 end;
 
 procedure TGhash.Wipe;
@@ -125,9 +127,9 @@ end;
 
 procedure TGhash.AbsorbBlock(const Block: TAesBlock);
 begin
-  const Input     = LoadElement(Block);
-  const LeftHigh  = FState.High xor Input.High;
-  const LeftLow   = FState.Low xor Input.Low;
+  const Input    = LoadElement(Block);
+  const LeftHigh = FState.High xor Input.High;
+  const LeftLow  = FState.Low xor Input.Low;
 
   var Product := Default(TFieldElement);
   for var Index := 0 to BitsPerHalf - 1 do
@@ -144,7 +146,8 @@ begin
                     (LowMask and FKeyMultiples[Index + BitsPerHalf].Low);
   end;
 
-  FState := Product;
+  FState  := Product;
+  Product := Default(TFieldElement);
 end;
 
 class function TGhash.MaskOfBit(const Bit: UInt64): UInt64;
@@ -162,26 +165,14 @@ end;
 
 class function TGhash.LoadElement(const Block: TAesBlock): TFieldElement;
 begin
-  Result.High := LoadHalf(Block, 0);
-  Result.Low  := LoadHalf(Block, BytesPerHalf);
+  Result.High := TByteOrder.LoadBigEndian64(Block, 0);
+  Result.Low  := TByteOrder.LoadBigEndian64(Block, BytesPerHalf);
 end;
 
-class function TGhash.LoadHalf(const Block: TAesBlock; const Offset: Integer): UInt64;
+class function TGhash.BlockOf(const High, Low: UInt64): TAesBlock;
 begin
-  Result := 0;
-  for var Index := 0 to BytesPerHalf - 1 do
-  begin
-    Result := (Result shl BitsPerByte) or Block[Offset + Index];
-  end;
-end;
-
-class procedure TGhash.StoreHalf(const Value: UInt64; const Offset: Integer; var Block: TAesBlock);
-begin
-  for var Index := 0 to BytesPerHalf - 1 do
-  begin
-    const Shift = BitsPerHalf - BitsPerByte - (Index * BitsPerByte);
-    Block[Offset + Index] := Byte(Value shr Shift);
-  end;
+  TByteOrder.StoreBigEndian64(High, Result, 0);
+  TByteOrder.StoreBigEndian64(Low, Result, BytesPerHalf);
 end;
 
 end.

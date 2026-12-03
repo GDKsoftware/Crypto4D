@@ -49,20 +49,22 @@ type
       TKeyWords       = array [0 .. 59] of UInt32;
 
     const
-      BlockSize         = 16;
-      BlocksPerState    = 4;
-      WordsPerBlock     = 4;
-      BytesPerWord      = 4;
-      MaximumRoundCount = 14;
-      KeyWordsOfAes256  = 8;
-      PairMask          = UInt64($0000FFFF0000FFFF);
-      ByteMask          = UInt64($00FF00FF00FF00FF);
-      OddBits           = UInt64($5555555555555555);
-      EvenBits          = UInt64($AAAAAAAAAAAAAAAA);
-      LowPairs          = UInt64($3333333333333333);
-      HighPairs         = UInt64($CCCCCCCCCCCCCCCC);
-      LowNibbles        = UInt64($0F0F0F0F0F0F0F0F);
-      HighNibbles       = UInt64($F0F0F0F0F0F0F0F0);
+      BlockSize           = 16;
+      BlocksPerState      = 4;
+      WordsPerBlock       = 4;
+      BytesPerWord        = 4;
+      MaximumRoundCount   = 14;
+      RoundsAboveKeyWords = 6;
+      KeyWordsOfAes256    = 8;
+      Aes256MidPoint      = KeyWordsOfAes256 div 2;
+      PairMask            = UInt64($0000FFFF0000FFFF);
+      ByteMask            = UInt64($00FF00FF00FF00FF);
+      OddBits             = UInt64($5555555555555555);
+      EvenBits            = UInt64($AAAAAAAAAAAAAAAA);
+      LowPairs            = UInt64($3333333333333333);
+      HighPairs           = UInt64($CCCCCCCCCCCCCCCC);
+      LowNibbles          = UInt64($0F0F0F0F0F0F0F0F);
+      HighNibbles         = UInt64($F0F0F0F0F0F0F0F0);
       RoundConstants: array [0 .. 9] of Byte = ($01, $02, $04, $08, $10, $20, $40, $80, $1B, $36);
 
     var
@@ -73,16 +75,19 @@ type
     class function ExpandKeyWords(const Key: TBytes; const RoundCount: Integer): TKeyWords; static;
     class function SubstituteWord(const Value: UInt32): UInt32; static;
     class function BitsliceRoundKey(const KeyWords: TKeyWords; const Round: Integer): TBitslicedState; static;
-    class function LoadWord(const Blocks: TAesBlockQuartet; const WordIndex: Integer): UInt32; static; inline;
-    class procedure StoreWord(const Value: UInt32; const WordIndex: Integer; var Blocks: TAesBlockQuartet); static; inline;
     class procedure InterleaveIn(const Word0, Word1, Word2, Word3: UInt32; var LowHalf, HighHalf: UInt64); static;
-    class procedure InterleaveOut(const LowHalf, HighHalf: UInt64; const BlockIndex: Integer; var Blocks: TAesBlockQuartet); static;
+    class procedure InterleaveOut(const LowHalf, HighHalf: UInt64;
+                                  const BlockIndex: Integer;
+                                  var Blocks: TAesBlockQuartet); static;
     class procedure Orthogonalize(var State: TBitslicedState); static;
-    class procedure SwapBits(const LowMask, HighMask: UInt64; const Shift: Integer; var Left, Right: UInt64); static; inline;
+    class procedure SwapBits(const LowMask, HighMask: UInt64;
+                             const Shift: Integer;
+                             var Left, Right: UInt64); static; inline;
     class procedure SubstituteBytes(var State: TBitslicedState); static;
     class procedure ShiftRows(var State: TBitslicedState); static;
     class procedure MixColumns(var State: TBitslicedState); static;
     class function RotateHalf(const Value: UInt64): UInt64; static; inline;
+    procedure GuardHasKey;
     procedure AddRoundKey(const Round: Integer; var State: TBitslicedState); inline;
 
   public
@@ -104,16 +109,22 @@ type
     class function IsSupportedKeySize(const KeySize: NativeInt): Boolean; static;
 
     /// <summary>
-    ///   Encrypts four blocks, each on its own. Costs the same as encrypting one block.
+    ///   Raises when IsSupportedKeySize is False for the length of Key.
     /// </summary>
-    /// <exception cref="ECrypto4DArgumentError">The cipher was never created or was wiped.</exception>
-    function EncryptQuartet(const Blocks: TAesBlockQuartet): TAesBlockQuartet;
+    /// <exception cref="ECrypto4DArgumentError">The key is not 16, 24 or 32 bytes.</exception>
+    class procedure GuardKey(const Key: TBytes); static;
 
     /// <summary>
     ///   Encrypts one block.
     /// </summary>
-    /// <exception cref="ECrypto4DArgumentError">The cipher was never created or was wiped.</exception>
+    /// <exception cref="ECrypto4DStateError">The cipher was never created or was wiped.</exception>
     function EncryptBlock(const Block: TAesBlock): TAesBlock;
+
+    /// <summary>
+    ///   Encrypts four blocks, each on its own. Costs the same as encrypting one block.
+    /// </summary>
+    /// <exception cref="ECrypto4DStateError">The cipher was never created or was wiped.</exception>
+    function EncryptQuartet(const Blocks: TAesBlockQuartet): TAesBlockQuartet;
 
     /// <summary>
     ///   Overwrites the expanded key with zeros. The cipher cannot be used after this.
@@ -124,7 +135,8 @@ type
 implementation
 
 uses
-  Crypto4D.Errors;
+  Crypto4D.Errors,
+  Crypto4D.ByteOrder;
 
 resourcestring
   UnsupportedKeySize = 'An AES key must be 16, 24 or 32 bytes, but this one is %d bytes';
@@ -132,19 +144,20 @@ resourcestring
 
 class function TAesBlockCipher.Create(const Key: TBytes): TAesBlockCipher;
 begin
-  const KeySize = Length(Key);
-  if not IsSupportedKeySize(KeySize) then
-    raise ECrypto4DArgumentError.CreateFmt(UnsupportedKeySize, [KeySize]);
+  GuardKey(Key);
 
-  const RoundCount = RoundCountFor(KeySize);
+  const RoundCount = RoundCountFor(Length(Key));
   var KeyWords     := ExpandKeyWords(Key, RoundCount);
+  var RoundKey: TBitslicedState;
 
   Result.FRoundCount := RoundCount;
   for var Round := 0 to MaximumRoundCount do
   begin
-    Result.FRoundKeys[Round] := BitsliceRoundKey(KeyWords, Round);
+    RoundKey                 := BitsliceRoundKey(KeyWords, Round);
+    Result.FRoundKeys[Round] := RoundKey;
   end;
 
+  FillChar(RoundKey, SizeOf(RoundKey), 0);
   FillChar(KeyWords, SizeOf(KeyWords), 0);
 end;
 
@@ -153,10 +166,17 @@ begin
   Result := (KeySize = Aes128KeySize) or (KeySize = Aes192KeySize) or (KeySize = Aes256KeySize);
 end;
 
+class procedure TAesBlockCipher.GuardKey(const Key: TBytes);
+begin
+  const KeySize = Length(Key);
+  if not IsSupportedKeySize(KeySize) then
+    raise ECrypto4DArgumentError.CreateFmt(UnsupportedKeySize, [KeySize]);
+end;
+
 class function TAesBlockCipher.RoundCountFor(const KeySize: NativeInt): Integer;
 begin
   const KeyWordCount = Integer(KeySize div BytesPerWord);
-  Result := KeyWordCount + 6;
+  Result := KeyWordCount + RoundsAboveKeyWords;
 end;
 
 class function TAesBlockCipher.ExpandKeyWords(const Key: TBytes; const RoundCount: Integer): TKeyWords;
@@ -167,11 +187,7 @@ begin
   FillChar(Result, SizeOf(Result), 0);
   for var Index := 0 to KeyWordCount - 1 do
   begin
-    const Offset = Index * BytesPerWord;
-    Result[Index] := UInt32(Key[Offset]) or
-                     (UInt32(Key[Offset + 1]) shl 8) or
-                     (UInt32(Key[Offset + 2]) shl 16) or
-                     (UInt32(Key[Offset + 3]) shl 24);
+    Result[Index] := TByteOrder.LoadLittleEndian32(Key, Index * BytesPerWord);
   end;
 
   var Previous := Result[KeyWordCount - 1];
@@ -179,7 +195,7 @@ begin
   begin
     const PositionInKey    = Index mod KeyWordCount;
     const StartsNewKey     = (PositionInKey = 0);
-    const IsAes256MidPoint = ((KeyWordCount = KeyWordsOfAes256) and (PositionInKey = 4));
+    const IsAes256MidPoint = ((KeyWordCount = KeyWordsOfAes256) and (PositionInKey = Aes256MidPoint));
 
     if StartsNewKey then
     begin
@@ -223,6 +239,9 @@ begin
     Result[Block + BlocksPerState] := HighHalf;
   end;
   Orthogonalize(Result);
+
+  LowHalf  := 0;
+  HighHalf := 0;
 end;
 
 function TAesBlockCipher.EncryptBlock(const Block: TAesBlock): TAesBlock;
@@ -239,18 +258,16 @@ end;
 
 function TAesBlockCipher.EncryptQuartet(const Blocks: TAesBlockQuartet): TAesBlockQuartet;
 begin
-  const HasKey = (FRoundCount > 0);
-  if not HasKey then
-    raise ECrypto4DArgumentError.Create(CipherWithoutKey);
+  GuardHasKey;
 
   var State: TBitslicedState;
   for var Block := 0 to BlocksPerState - 1 do
   begin
-    const First = Block * WordsPerBlock;
-    const Word0 = LoadWord(Blocks, First);
-    const Word1 = LoadWord(Blocks, First + 1);
-    const Word2 = LoadWord(Blocks, First + 2);
-    const Word3 = LoadWord(Blocks, First + 3);
+    const First = Block * BlockSize;
+    const Word0 = TByteOrder.LoadLittleEndian32(Blocks, First);
+    const Word1 = TByteOrder.LoadLittleEndian32(Blocks, First + BytesPerWord);
+    const Word2 = TByteOrder.LoadLittleEndian32(Blocks, First + (2 * BytesPerWord));
+    const Word3 = TByteOrder.LoadLittleEndian32(Blocks, First + (3 * BytesPerWord));
     InterleaveIn(Word0, Word1, Word2, Word3, State[Block], State[Block + BlocksPerState]);
   end;
   Orthogonalize(State);
@@ -276,27 +293,16 @@ begin
   FillChar(State, SizeOf(State), 0);
 end;
 
+procedure TAesBlockCipher.GuardHasKey;
+begin
+  const HasKey = (FRoundCount > 0);
+  if not HasKey then
+    raise ECrypto4DStateError.Create(CipherWithoutKey);
+end;
+
 procedure TAesBlockCipher.Wipe;
 begin
   FillChar(Self, SizeOf(Self), 0);
-end;
-
-class function TAesBlockCipher.LoadWord(const Blocks: TAesBlockQuartet; const WordIndex: Integer): UInt32;
-begin
-  const Offset = WordIndex * BytesPerWord;
-  Result := UInt32(Blocks[Offset]) or
-            (UInt32(Blocks[Offset + 1]) shl 8) or
-            (UInt32(Blocks[Offset + 2]) shl 16) or
-            (UInt32(Blocks[Offset + 3]) shl 24);
-end;
-
-class procedure TAesBlockCipher.StoreWord(const Value: UInt32; const WordIndex: Integer; var Blocks: TAesBlockQuartet);
-begin
-  const Offset = WordIndex * BytesPerWord;
-  Blocks[Offset]     := Byte(Value);
-  Blocks[Offset + 1] := Byte(Value shr 8);
-  Blocks[Offset + 2] := Byte(Value shr 16);
-  Blocks[Offset + 3] := Byte(Value shr 24);
 end;
 
 class procedure TAesBlockCipher.InterleaveIn(const Word0, Word1, Word2, Word3: UInt32; var LowHalf, HighHalf: UInt64);
@@ -320,7 +326,9 @@ begin
   HighHalf := Spread1 or (Spread3 shl 8);
 end;
 
-class procedure TAesBlockCipher.InterleaveOut(const LowHalf, HighHalf: UInt64; const BlockIndex: Integer; var Blocks: TAesBlockQuartet);
+class procedure TAesBlockCipher.InterleaveOut(const LowHalf, HighHalf: UInt64;
+                                              const BlockIndex: Integer;
+                                              var Blocks: TAesBlockQuartet);
 begin
   var Packed0 := LowHalf and ByteMask;
   var Packed1 := HighHalf and ByteMask;
@@ -332,11 +340,11 @@ begin
   Packed2 := (Packed2 or (Packed2 shr 8)) and PairMask;
   Packed3 := (Packed3 or (Packed3 shr 8)) and PairMask;
 
-  const First = BlockIndex * WordsPerBlock;
-  StoreWord(UInt32(Packed0) or UInt32(Packed0 shr 16), First, Blocks);
-  StoreWord(UInt32(Packed1) or UInt32(Packed1 shr 16), First + 1, Blocks);
-  StoreWord(UInt32(Packed2) or UInt32(Packed2 shr 16), First + 2, Blocks);
-  StoreWord(UInt32(Packed3) or UInt32(Packed3 shr 16), First + 3, Blocks);
+  const First = BlockIndex * BlockSize;
+  TByteOrder.StoreLittleEndian32(UInt32(Packed0) or UInt32(Packed0 shr 16), Blocks, First);
+  TByteOrder.StoreLittleEndian32(UInt32(Packed1) or UInt32(Packed1 shr 16), Blocks, First + BytesPerWord);
+  TByteOrder.StoreLittleEndian32(UInt32(Packed2) or UInt32(Packed2 shr 16), Blocks, First + (2 * BytesPerWord));
+  TByteOrder.StoreLittleEndian32(UInt32(Packed3) or UInt32(Packed3 shr 16), Blocks, First + (3 * BytesPerWord));
 end;
 
 class procedure TAesBlockCipher.Orthogonalize(var State: TBitslicedState);
@@ -357,7 +365,9 @@ begin
   SwapBits(LowNibbles, HighNibbles, 4, State[3], State[7]);
 end;
 
-class procedure TAesBlockCipher.SwapBits(const LowMask, HighMask: UInt64; const Shift: Integer; var Left, Right: UInt64);
+class procedure TAesBlockCipher.SwapBits(const LowMask, HighMask: UInt64;
+                                         const Shift: Integer;
+                                         var Left, Right: UInt64);
 begin
   const OldLeft  = Left;
   const OldRight = Right;
@@ -389,81 +399,74 @@ begin
   end;
 end;
 
+class procedure TAesBlockCipher.MixColumns(var State: TBitslicedState);
+begin
+  var Q := State;
+  var R: TBitslicedState;
+  for var Index := Low(Q) to High(Q) do
+  begin
+    R[Index] := (Q[Index] shr 16) or (Q[Index] shl 48);
+  end;
+
+  State[0] := Q[7] xor R[7] xor R[0] xor RotateHalf(Q[0] xor R[0]);
+  State[1] := Q[0] xor R[0] xor Q[7] xor R[7] xor R[1] xor RotateHalf(Q[1] xor R[1]);
+  State[2] := Q[1] xor R[1] xor R[2] xor RotateHalf(Q[2] xor R[2]);
+  State[3] := Q[2] xor R[2] xor Q[7] xor R[7] xor R[3] xor RotateHalf(Q[3] xor R[3]);
+  State[4] := Q[3] xor R[3] xor Q[7] xor R[7] xor R[4] xor RotateHalf(Q[4] xor R[4]);
+  State[5] := Q[4] xor R[4] xor R[5] xor RotateHalf(Q[5] xor R[5]);
+  State[6] := Q[5] xor R[5] xor R[6] xor RotateHalf(Q[6] xor R[6]);
+  State[7] := Q[6] xor R[6] xor R[7] xor RotateHalf(Q[7] xor R[7]);
+
+  FillChar(Q, SizeOf(Q), 0);
+  FillChar(R, SizeOf(R), 0);
+end;
+
 class function TAesBlockCipher.RotateHalf(const Value: UInt64): UInt64;
 begin
   Result := (Value shl 32) or (Value shr 32);
 end;
 
-class procedure TAesBlockCipher.MixColumns(var State: TBitslicedState);
-begin
-  const Q0 = State[0];
-  const Q1 = State[1];
-  const Q2 = State[2];
-  const Q3 = State[3];
-  const Q4 = State[4];
-  const Q5 = State[5];
-  const Q6 = State[6];
-  const Q7 = State[7];
-  const R0 = (Q0 shr 16) or (Q0 shl 48);
-  const R1 = (Q1 shr 16) or (Q1 shl 48);
-  const R2 = (Q2 shr 16) or (Q2 shl 48);
-  const R3 = (Q3 shr 16) or (Q3 shl 48);
-  const R4 = (Q4 shr 16) or (Q4 shl 48);
-  const R5 = (Q5 shr 16) or (Q5 shl 48);
-  const R6 = (Q6 shr 16) or (Q6 shl 48);
-  const R7 = (Q7 shr 16) or (Q7 shl 48);
-
-  State[0] := Q7 xor R7 xor R0 xor RotateHalf(Q0 xor R0);
-  State[1] := Q0 xor R0 xor Q7 xor R7 xor R1 xor RotateHalf(Q1 xor R1);
-  State[2] := Q1 xor R1 xor R2 xor RotateHalf(Q2 xor R2);
-  State[3] := Q2 xor R2 xor Q7 xor R7 xor R3 xor RotateHalf(Q3 xor R3);
-  State[4] := Q3 xor R3 xor Q7 xor R7 xor R4 xor RotateHalf(Q4 xor R4);
-  State[5] := Q4 xor R4 xor R5 xor RotateHalf(Q5 xor R5);
-  State[6] := Q5 xor R5 xor R6 xor RotateHalf(Q6 xor R6);
-  State[7] := Q6 xor R6 xor R7 xor RotateHalf(Q7 xor R7);
-end;
-
 class procedure TAesBlockCipher.SubstituteBytes(var State: TBitslicedState);
 begin
-  const X0 = State[7];
-  const X1 = State[6];
-  const X2 = State[5];
-  const X3 = State[4];
-  const X4 = State[3];
-  const X5 = State[2];
-  const X6 = State[1];
-  const X7 = State[0];
+  const X0  = State[7];
+  const X1  = State[6];
+  const X2  = State[5];
+  const X3  = State[4];
+  const X4  = State[3];
+  const X5  = State[2];
+  const X6  = State[1];
+  const X7  = State[0];
   const Y14 = X3 xor X5;
   const Y13 = X0 xor X6;
-  const Y9 = X0 xor X3;
-  const Y8 = X0 xor X5;
-  const T0 = X1 xor X2;
-  const Y1 = T0 xor X7;
-  const Y4 = Y1 xor X3;
+  const Y9  = X0 xor X3;
+  const Y8  = X0 xor X5;
+  const T0  = X1 xor X2;
+  const Y1  = T0 xor X7;
+  const Y4  = Y1 xor X3;
   const Y12 = Y13 xor Y14;
-  const Y2 = Y1 xor X0;
-  const Y5 = Y1 xor X6;
-  const Y3 = Y5 xor Y8;
-  const T1 = X4 xor Y12;
+  const Y2  = Y1 xor X0;
+  const Y5  = Y1 xor X6;
+  const Y3  = Y5 xor Y8;
+  const T1  = X4 xor Y12;
   const Y15 = T1 xor X5;
   const Y20 = T1 xor X1;
-  const Y6 = Y15 xor X7;
+  const Y6  = Y15 xor X7;
   const Y10 = Y15 xor T0;
   const Y11 = Y20 xor Y9;
-  const Y7 = X7 xor Y11;
+  const Y7  = X7 xor Y11;
   const Y17 = Y10 xor Y11;
   const Y19 = Y10 xor Y8;
   const Y16 = T0 xor Y11;
   const Y21 = Y13 xor Y16;
   const Y18 = X0 xor Y16;
-  const T2 = Y12 and Y15;
-  const T3 = Y3 and Y6;
-  const T4 = T3 xor T2;
-  const T5 = Y4 and X7;
-  const T6 = T5 xor T2;
-  const T7 = Y13 and Y16;
-  const T8 = Y5 and Y1;
-  const T9 = T8 xor T7;
+  const T2  = Y12 and Y15;
+  const T3  = Y3 and Y6;
+  const T4  = T3 xor T2;
+  const T5  = Y4 and X7;
+  const T6  = T5 xor T2;
+  const T7  = Y13 and Y16;
+  const T8  = Y5 and Y1;
+  const T9  = T8 xor T7;
   const T10 = Y2 and Y7;
   const T11 = T10 xor T7;
   const T12 = Y9 and Y11;
@@ -500,16 +503,16 @@ begin
   const T43 = T29 xor T40;
   const T44 = T33 xor T37;
   const T45 = T42 xor T41;
-  const Z0 = T44 and Y15;
-  const Z1 = T37 and Y6;
-  const Z2 = T33 and X7;
-  const Z3 = T43 and Y16;
-  const Z4 = T40 and Y1;
-  const Z5 = T29 and Y7;
-  const Z6 = T42 and Y11;
-  const Z7 = T45 and Y17;
-  const Z8 = T41 and Y10;
-  const Z9 = T44 and Y12;
+  const Z0  = T44 and Y15;
+  const Z1  = T37 and Y6;
+  const Z2  = T33 and X7;
+  const Z3  = T43 and Y16;
+  const Z4  = T40 and Y1;
+  const Z5  = T29 and Y7;
+  const Z6  = T42 and Y11;
+  const Z7  = T45 and Y17;
+  const Z8  = T41 and Y10;
+  const Z9  = T44 and Y12;
   const Z10 = T37 and Y3;
   const Z11 = T33 and Y4;
   const Z12 = T43 and Y13;
@@ -539,15 +542,15 @@ begin
   const T64 = Z4 xor T59;
   const T65 = T61 xor T62;
   const T66 = Z1 xor T63;
-  const S0 = T59 xor T63;
-  const S6 = T56 xor not T62;
-  const S7 = T48 xor not T60;
+  const S0  = T59 xor T63;
+  const S6  = T56 xor not T62;
+  const S7  = T48 xor not T60;
   const T67 = T64 xor T65;
-  const S3 = T53 xor T66;
-  const S4 = T51 xor T66;
-  const S5 = T47 xor T65;
-  const S1 = T64 xor not S3;
-  const S2 = T55 xor not T67;
+  const S3  = T53 xor T66;
+  const S4  = T51 xor T66;
+  const S5  = T47 xor T65;
+  const S1  = T64 xor not S3;
+  const S2  = T55 xor not T67;
 
   State[7] := S0;
   State[6] := S1;

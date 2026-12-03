@@ -12,11 +12,17 @@ type
       SubkeyCount  = 18;
       SBoxCount    = 4;
       SBoxSize     = 256;
-      InitialSubkeys: array [0 .. SubkeyCount - 1] of UInt32 = (
+
+    type
+      TSubkeys = array [0 .. SubkeyCount - 1] of UInt32;
+      TSBoxes  = array [0 .. SBoxCount - 1, 0 .. SBoxSize - 1] of UInt32;
+
+    const
+      InitialSubkeys: TSubkeys = (
         $243F6A88, $85A308D3, $13198A2E, $03707344, $A4093822, $299F31D0, $082EFA98, $EC4E6C89,
         $452821E6, $38D01377, $BE5466CF, $34E90C6C, $C0AC29B7, $C97C50DD, $3F84D5B5, $B5470917,
         $9216D5D9, $8979FB1B);
-      InitialSBoxes: array [0 .. SBoxCount - 1, 0 .. SBoxSize - 1] of UInt32 = (
+      InitialSBoxes: TSBoxes = (
         (
           $D1310BA6, $98DFB5AC, $2FFD72DB, $D01ADFB7, $B8E1AFED, $6A267E96, $BA7C9045, $F12C7F99,
           $24A19947, $B3916CF7, $0801F2E2, $858EFC16, $636920D8, $71574E69, $A458FEA3, $F4933D7E,
