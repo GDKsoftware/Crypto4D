@@ -32,7 +32,8 @@ reader), `Crypto4D.X509`, `Crypto4D.Random` (random bytes from the operating sys
 (BLAKE2b without a key), `Crypto4D.Aes` (the AES block cipher, encryption direction only) and
 `Crypto4D.Bytes` (comparing and wiping byte arrays). `TArgon2Variant` and `TArgon2Parameters` live in
 `Crypto4D.Argon2.Variant` and `Crypto4D.Argon2.Parameters`, `TPasswordHashLimits` in
-`Crypto4D.PasswordHash.Limits` and `TPasswordVerification` in `Crypto4D.PasswordHash.Verification`.
+`Crypto4D.PasswordHash.Limits`, `TPasswordVerification` in `Crypto4D.PasswordHash.Verification` and
+`TPasswordDecryption` in `Crypto4D.PasswordDecryption`.
 
 There is no AES-CBC and no AES-CTR. Both encrypt without authenticating, and a ciphertext that an attacker
 can change unnoticed is the cause of padding oracle and bit flipping attacks. Use `TAes256GcmEncryption`.
@@ -275,6 +276,23 @@ version and the parameters against `TPasswordHashLimits` before Argon2id runs, s
 cannot make your program spend more memory or time than the limits allow. A message made with parameters
 above `TPasswordHashLimits.Standard` needs the overload with limits.
 
+The overloads with an `out` parameter of type `TPasswordDecryption` tell why a message does not decrypt:
+
+| Outcome | Meaning |
+|---------|---------|
+| `Decrypted` | The message is authentic and was decrypted |
+| `Failed` | The password is wrong, or the message or its associated data was changed; the two cannot be told apart |
+| `ExceedsLimits` | The Argon2id parameters are above the limits; nothing was computed |
+| `UnsupportedVersion` | The first byte names a version of the format that Crypto4D does not read |
+| `Malformed` | Too short, not Base64 as `EncryptStringWithPassword` writes it, or parameters outside the limits of RFC 9106 |
+
+```delphi
+var Opened: string;
+var Outcome: TPasswordDecryption;
+if not TAes256GcmEncryption.TryDecryptStringWithPassword(Password, Encrypted, nil, Opened, Outcome) then
+  ReportUnreadableNote(Outcome);
+```
+
 The format, version 1, with all numbers big-endian:
 
 | Offset | Size | Field |
@@ -437,6 +455,8 @@ The code that does handle secrets is written as follows:
 - AES is bitsliced: it has no lookup table and no branch that depends on the key or on the data. It is a
   translation of the constant-time implementation `aes_ct64` of [BearSSL](https://bearssl.org).
 - GHASH, the authentication part of GCM, multiplies with masks and without a table that the key indexes.
+- The Base64 of salts and hashes in password hash strings is encoded and decoded with masks, without a
+  branch or a table index that depends on the data.
 - A GCM tag is checked before anything is decrypted, and tags and password hashes are compared without
   stopping at the first difference (`TByteArrays.AreEqual`).
 - Buffers that the library itself allocates for secrets are overwritten with zeros before they are
@@ -544,9 +564,11 @@ What the tests cover:
   with `ExceedsLimits`, also for an Argon2 hash that asks for 2 TiB, which would raise `EOutOfMemory` if it
   were computed.
 - Encrypting with a password: the round trip, a wrong password, a changed byte in every field of the
-  format, unknown versions, parameters above the limits, and messages that are too short.
+  format, unknown versions, parameters above the limits, and messages that are too short, each with the
+  outcome it reports.
 - Wiping: the heap check described under [Secrets and side channels](#secrets-and-side-channels).
-- Base64 decoding of password hash strings: every one of the 65536 UTF-16 code units, for both alphabets.
+- Base64 of password hash strings: encoding of all 64 values and decoding of every one of the 65536 UTF-16
+  code units, for both alphabets.
 
 The vectors are in `tests\vectors`. Every folder there has a `SOURCE.md` that says where the data comes
 from.

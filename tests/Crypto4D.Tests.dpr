@@ -43,6 +43,7 @@ uses
   Crypto4D.PasswordHash.Argon2 in '..\src\Crypto4D.PasswordHash.Argon2.pas',
   Crypto4D.PasswordHash.Bcrypt in '..\src\Crypto4D.PasswordHash.Bcrypt.pas',
   Crypto4D.PasswordHash.Pbkdf2 in '..\src\Crypto4D.PasswordHash.Pbkdf2.pas',
+  Crypto4D.PasswordDecryption in '..\src\Crypto4D.PasswordDecryption.pas',
   Crypto4D.PasswordEnvelope in '..\src\Crypto4D.PasswordEnvelope.pas',
   Crypto4D.TestSupport in 'Crypto4D.TestSupport.pas',
   Crypto4D.FreedMemoryScanner in 'Crypto4D.FreedMemoryScanner.pas',

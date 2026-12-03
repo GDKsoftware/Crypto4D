@@ -112,6 +112,7 @@
         <DCCReference Include="..\src\Crypto4D.PasswordHash.Argon2.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordHash.Bcrypt.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordHash.Pbkdf2.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordDecryption.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordEnvelope.pas"/>
         <DCCReference Include="Crypto4D.TestSupport.pas"/>
         <DCCReference Include="Crypto4D.FreedMemoryScanner.pas"/>

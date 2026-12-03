@@ -6,7 +6,8 @@ uses
   System.SysUtils,
   Crypto4D.AesGcm,
   Crypto4D.Argon2.Parameters,
-  Crypto4D.PasswordHash.Limits;
+  Crypto4D.PasswordHash.Limits,
+  Crypto4D.PasswordDecryption;
 
 type
   /// <summary>
@@ -40,8 +41,20 @@ type
 
     class function BuildHeader(const Parameters: TArgon2Parameters; const Salt: TBytes): TBytes; static;
     class procedure PutBigEndian32(const Buffer: TBytes; const Offset: Integer; const Value: UInt32); static;
-    class function TryReadHeader(const Encrypted: TBytes; out Parameters: TArgon2Parameters; out Salt: TBytes): Boolean; static;
-    class function TryReadParameters(const Encrypted: TBytes; out Parameters: TArgon2Parameters): Boolean; static;
+    class function TryReadHeader(const Encrypted: TBytes;
+                                 const Limits: TPasswordHashLimits;
+                                 out Parameters: TArgon2Parameters;
+                                 out Salt: TBytes;
+                                 out Rejection: TPasswordDecryption): Boolean; static;
+    class function TryReadParameters(const Encrypted: TBytes;
+                                     const Limits: TPasswordHashLimits;
+                                     out Parameters: TArgon2Parameters;
+                                     out Rejection: TPasswordDecryption): Boolean; static;
+    class function Decrypt(const Password: string;
+                           const Encrypted, AssociatedData: TBytes;
+                           const Parameters: TArgon2Parameters;
+                           const Salt: TBytes;
+                           out Plaintext: TBytes): TPasswordDecryption; static;
     class function BigEndian32At(const Buffer: TBytes; const Offset: Integer): UInt32; static;
     class function DeriveKey(const Password: string; const Salt: TBytes; const Parameters: TArgon2Parameters): TBytes; static;
 
@@ -66,13 +79,12 @@ type
     ///   Decrypts a message made by Seal. The version and the parameters are checked, against Limits as well,
     ///   before Argon2id runs.
     /// </summary>
-    /// <returns>False when the message is too short, has an unknown version, has parameters outside the limits
-    ///   of RFC 9106 or above Limits, was changed, or was encrypted with another password or other associated
-    ///   data.</returns>
-    class function TryOpen(const Password: string;
-                           const Encrypted, AssociatedData: TBytes;
-                           const Limits: TPasswordHashLimits;
-                           out Plaintext: TBytes): Boolean; static;
+    /// <param name="Plaintext">The message when the result is Decrypted, otherwise empty.</param>
+    /// <returns>Decrypted, or the reason the message was not decrypted.</returns>
+    class function Open(const Password: string;
+                        const Encrypted, AssociatedData: TBytes;
+                        const Limits: TPasswordHashLimits;
+                        out Plaintext: TBytes): TPasswordDecryption; static;
   end;
 
 implementation
@@ -120,60 +132,63 @@ begin
   Buffer[Offset + 3] := Byte(Value);
 end;
 
-class function TPasswordEnvelope.TryOpen(const Password: string;
-                                         const Encrypted, AssociatedData: TBytes;
-                                         const Limits: TPasswordHashLimits;
-                                         out Plaintext: TBytes): Boolean;
+class function TPasswordEnvelope.Open(const Password: string;
+                                      const Encrypted, AssociatedData: TBytes;
+                                      const Limits: TPasswordHashLimits;
+                                      out Plaintext: TBytes): TPasswordDecryption;
 begin
   Plaintext := nil;
 
   var Parameters: TArgon2Parameters;
   var Salt: TBytes;
-  const IsReadable = TryReadHeader(Encrypted, Parameters, Salt);
+  var Rejection: TPasswordDecryption;
+  const IsReadable = TryReadHeader(Encrypted, Limits, Parameters, Salt, Rejection);
   if not IsReadable then
-    Exit(False);
+    Exit(Rejection);
 
-  const IsWithinLimits = Limits.AllowsArgon2(Parameters);
-  if not IsWithinLimits then
-    Exit(False);
-
-  const SealedSize    = Length(Encrypted) - Overhead + TAesGcm.TagSize;
-  const Header        = Copy(Encrypted, 0, HeaderSize);
-  const Nonce         = Copy(Encrypted, NonceOffset, TAesGcm.NonceSize);
-  const Sealed        = Copy(Encrypted, NonceOffset + TAesGcm.NonceSize, SealedSize);
-  const Authenticated = Header + AssociatedData;
-  const Key           = DeriveKey(Password, Salt, Parameters);
-  try
-    Result := TAesGcm.TryOpen(Key, Nonce, Sealed, Authenticated, Plaintext);
-  finally
-    TByteArrays.Wipe(Key);
-  end;
+  Result := Decrypt(Password, Encrypted, AssociatedData, Parameters, Salt, Plaintext);
 end;
 
-class function TPasswordEnvelope.TryReadHeader(const Encrypted: TBytes; out Parameters: TArgon2Parameters; out Salt: TBytes): Boolean;
+class function TPasswordEnvelope.TryReadHeader(const Encrypted: TBytes;
+                                               const Limits: TPasswordHashLimits;
+                                               out Parameters: TArgon2Parameters;
+                                               out Salt: TBytes;
+                                               out Rejection: TPasswordDecryption): Boolean;
 begin
   Parameters := Default(TArgon2Parameters);
   Salt       := nil;
+  Rejection  := TPasswordDecryption.Malformed;
+
+  const IsEmpty = (Length(Encrypted) = 0);
+  if IsEmpty then
+    Exit(False);
+
+  const IsKnownVersion = (Encrypted[VersionOffset] = Version);
+  if not IsKnownVersion then
+  begin
+    Rejection := TPasswordDecryption.UnsupportedVersion;
+    Exit(False);
+  end;
 
   const IsLongEnough = (Length(Encrypted) >= Overhead);
   if not IsLongEnough then
     Exit(False);
 
-  const IsKnownVersion = (Encrypted[VersionOffset] = Version);
-  if not IsKnownVersion then
-    Exit(False);
-
-  const HasValidParameters = TryReadParameters(Encrypted, Parameters);
-  if not HasValidParameters then
+  const HasAcceptableParameters = TryReadParameters(Encrypted, Limits, Parameters, Rejection);
+  if not HasAcceptableParameters then
     Exit(False);
 
   Salt   := Copy(Encrypted, SaltOffset, SaltSize);
   Result := True;
 end;
 
-class function TPasswordEnvelope.TryReadParameters(const Encrypted: TBytes; out Parameters: TArgon2Parameters): Boolean;
+class function TPasswordEnvelope.TryReadParameters(const Encrypted: TBytes;
+                                                   const Limits: TPasswordHashLimits;
+                                                   out Parameters: TArgon2Parameters;
+                                                   out Rejection: TPasswordDecryption): Boolean;
 begin
   Parameters := Default(TArgon2Parameters);
+  Rejection  := TPasswordDecryption.ExceedsLimits;
 
   const Memory        = BigEndian32At(Encrypted, MemoryOffset);
   const Passes        = BigEndian32At(Encrypted, PassesOffset);
@@ -184,7 +199,36 @@ begin
     Exit(False);
 
   Parameters := TArgon2Parameters.Create(Integer(Memory), Integer(Passes), Integer(Parallelism));
-  Result     := Parameters.IsValid;
+  if not Parameters.IsValid then
+  begin
+    Rejection := TPasswordDecryption.Malformed;
+    Exit(False);
+  end;
+
+  Result := Limits.AllowsArgon2(Parameters);
+end;
+
+class function TPasswordEnvelope.Decrypt(const Password: string;
+                                         const Encrypted, AssociatedData: TBytes;
+                                         const Parameters: TArgon2Parameters;
+                                         const Salt: TBytes;
+                                         out Plaintext: TBytes): TPasswordDecryption;
+begin
+  const SealedSize    = Length(Encrypted) - Overhead + TAesGcm.TagSize;
+  const Header        = Copy(Encrypted, 0, HeaderSize);
+  const Nonce         = Copy(Encrypted, NonceOffset, TAesGcm.NonceSize);
+  const Sealed        = Copy(Encrypted, NonceOffset + TAesGcm.NonceSize, SealedSize);
+  const Authenticated = Header + AssociatedData;
+  const Key           = DeriveKey(Password, Salt, Parameters);
+  try
+    const IsAuthentic = TAesGcm.TryOpen(Key, Nonce, Sealed, Authenticated, Plaintext);
+    if IsAuthentic then
+      Result := TPasswordDecryption.Decrypted
+    else
+      Result := TPasswordDecryption.Failed;
+  finally
+    TByteArrays.Wipe(Key);
+  end;
 end;
 
 class function TPasswordEnvelope.BigEndian32At(const Buffer: TBytes; const Offset: Integer): UInt32;

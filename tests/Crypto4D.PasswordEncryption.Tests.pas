@@ -6,7 +6,8 @@ uses
   System.SysUtils,
   DUnitX.TestFramework,
   Crypto4D.Argon2.Parameters,
-  Crypto4D.PasswordHash.Limits;
+  Crypto4D.PasswordHash.Limits,
+  Crypto4D.PasswordDecryption;
 
 type
   [TestFixture]
@@ -27,6 +28,9 @@ type
       MemoryCost        = 'Memory';
       PassesCost        = 'Passes';
       LastByte          = -1;
+      CiphertextOffset  = 41;
+      PassesOffset      = 5;
+      NumberSize        = 4;
       RecordId          = 'record 42';
       OtherRecordId     = 'record 43';
 
@@ -34,6 +38,7 @@ type
     function MessageBytes: TBytes;
     function LimitsAround(const Cost: string; const Offset: Integer): TPasswordHashLimits;
     function KeyOf(const Encrypted: TBytes): TBytes;
+    function OutcomeOf(const Encrypted: TBytes; const TriedPassword: string): TPasswordDecryption;
 
   public
     [Test]
@@ -117,6 +122,52 @@ type
     [TestCase('NotBase64', 'this is not an encrypted message!')]
     [TestCase('TooShort', 'QUJDRA==')]
     procedure TryDecryptStringWithPassword_NotAnEncryptedMessage_ReturnsFalse(const Encrypted: string);
+
+    [Test]
+    procedure TryDecryptWithPassword_RightPassword_ReportsDecrypted;
+
+    [Test]
+    procedure TryDecryptWithPassword_WrongPassword_ReportsFailed;
+
+    [Test]
+    procedure TryDecryptWithPassword_ChangedCiphertext_ReportsFailed;
+
+    [Test]
+    [TestCase('MemoryBelowTwoToThe31', '1,127')]
+    [TestCase('MemoryFromTwoToThe31', '1,128')]
+    [TestCase('Passes', '5,127')]
+    procedure TryDecryptWithPassword_ParameterAboveLimits_ReportsExceedsLimits(const Offset: Integer; const HighestByte: Byte);
+
+    [Test]
+    [TestCase('Zero', '0')]
+    [TestCase('Two', '2')]
+    [TestCase('Highest', '255')]
+    procedure TryDecryptWithPassword_OtherVersion_ReportsUnsupportedVersion(const Version: Byte);
+
+    [Test]
+    [TestCase('Empty', '0')]
+    [TestCase('VersionOnly', '1')]
+    [TestCase('OneByteShort', '56')]
+    procedure TryDecryptWithPassword_TooShort_ReportsMalformed(const Size: Integer);
+
+    [Test]
+    procedure TryDecryptWithPassword_NoPasses_ReportsMalformed;
+
+    [Test]
+    procedure TryDecryptStringWithPassword_RightPassword_ReportsDecrypted;
+
+    [Test]
+    procedure TryDecryptStringWithPassword_WrongPassword_ReportsFailed;
+
+    [Test]
+    procedure TryDecryptStringWithPassword_OwnLimitsBelowParameters_ReportsExceedsLimits;
+
+    [Test]
+    [TestCase('NotBase64', 'this is not an encrypted message!')]
+    [TestCase('WithSpace', 'QUJD RA==')]
+    [TestCase('MissingPadding', 'QUJDRA')]
+    [TestCase('VersionOneButTooShort', 'AQID')]
+    procedure TryDecryptStringWithPassword_NotAMessage_ReportsMalformed(const Encrypted: string);
   end;
 
 implementation
@@ -393,6 +444,138 @@ begin
 
   Assert.IsFalse(IsAuthentic);
   Assert.AreEqual('', Decrypted);
+end;
+
+function TPasswordEncryptionTests.OutcomeOf(const Encrypted: TBytes; const TriedPassword: string): TPasswordDecryption;
+begin
+  var Decrypted: TBytes;
+  TAes256GcmEncryption.TryDecryptWithPassword(TriedPassword, Encrypted, nil, Decrypted, Result);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptWithPassword_RightPassword_ReportsDecrypted;
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptWithPassword(Password, MessageBytes, SmallParameters);
+
+  var Decrypted: TBytes;
+  var Outcome: TPasswordDecryption;
+  const IsDecrypted = TAes256GcmEncryption.TryDecryptWithPassword(Password, Encrypted, nil, Decrypted, Outcome);
+
+  const DecryptedText = TEncoding.UTF8.GetString(Decrypted);
+  Assert.IsTrue(IsDecrypted);
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Decrypted, Outcome);
+  Assert.AreEqual(Message, DecryptedText);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptWithPassword_WrongPassword_ReportsFailed;
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptWithPassword(Password, MessageBytes, SmallParameters);
+
+  const Outcome = OutcomeOf(Encrypted, OtherPassword);
+
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Failed, Outcome);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptWithPassword_ChangedCiphertext_ReportsFailed;
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptWithPassword(Password, MessageBytes, SmallParameters);
+  var Changed     := Copy(Encrypted);
+  Changed[CiphertextOffset] := Changed[CiphertextOffset] xor 1;
+
+  const Outcome = OutcomeOf(Changed, Password);
+
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Failed, Outcome);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptWithPassword_ParameterAboveLimits_ReportsExceedsLimits(const Offset: Integer; const HighestByte: Byte);
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptWithPassword(Password, MessageBytes, SmallParameters);
+  var Changed     := Copy(Encrypted);
+  Changed[Offset] := HighestByte;
+
+  const Outcome = OutcomeOf(Changed, Password);
+
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.ExceedsLimits, Outcome);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptWithPassword_OtherVersion_ReportsUnsupportedVersion(const Version: Byte);
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptWithPassword(Password, MessageBytes, SmallParameters);
+  var Changed     := Copy(Encrypted);
+  Changed[0] := Version;
+
+  const Outcome = OutcomeOf(Changed, Password);
+
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.UnsupportedVersion, Outcome);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptWithPassword_TooShort_ReportsMalformed(const Size: Integer);
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptWithPassword(Password, nil, SmallParameters);
+  const Truncated = Copy(Encrypted, 0, Size);
+
+  const Outcome = OutcomeOf(Truncated, Password);
+
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Malformed, Outcome);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptWithPassword_NoPasses_ReportsMalformed;
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptWithPassword(Password, MessageBytes, SmallParameters);
+  var Changed     := Copy(Encrypted);
+  FillChar(Changed[PassesOffset], NumberSize, 0);
+
+  const Outcome = OutcomeOf(Changed, Password);
+
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Malformed, Outcome);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptStringWithPassword_RightPassword_ReportsDecrypted;
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptStringWithPassword(Password, Message, SmallParameters);
+
+  var Decrypted: string;
+  var Outcome: TPasswordDecryption;
+  const IsDecrypted = TAes256GcmEncryption.TryDecryptStringWithPassword(Password, Encrypted, nil, Decrypted, Outcome);
+
+  Assert.IsTrue(IsDecrypted);
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Decrypted, Outcome);
+  Assert.AreEqual(Message, Decrypted);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptStringWithPassword_WrongPassword_ReportsFailed;
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptStringWithPassword(Password, Message, SmallParameters);
+
+  var Decrypted: string;
+  var Outcome: TPasswordDecryption;
+  const IsDecrypted = TAes256GcmEncryption.TryDecryptStringWithPassword(OtherPassword, Encrypted, nil, Decrypted, Outcome);
+
+  Assert.IsFalse(IsDecrypted);
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Failed, Outcome);
+  Assert.AreEqual('', Decrypted);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptStringWithPassword_OwnLimitsBelowParameters_ReportsExceedsLimits;
+begin
+  const Encrypted = TAes256GcmEncryption.EncryptStringWithPassword(Password, Message, SmallParameters);
+  const Limits    = LimitsAround(MemoryCost, -1);
+
+  var Decrypted: string;
+  var Outcome: TPasswordDecryption;
+  const IsDecrypted = TAes256GcmEncryption.TryDecryptStringWithPassword(Password, Encrypted, nil, Limits, Decrypted, Outcome);
+
+  Assert.IsFalse(IsDecrypted);
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.ExceedsLimits, Outcome);
+end;
+
+procedure TPasswordEncryptionTests.TryDecryptStringWithPassword_NotAMessage_ReportsMalformed(const Encrypted: string);
+begin
+  var Decrypted: string;
+  var Outcome: TPasswordDecryption;
+  const IsDecrypted = TAes256GcmEncryption.TryDecryptStringWithPassword(Password, Encrypted, nil, Decrypted, Outcome);
+
+  Assert.IsFalse(IsDecrypted);
+  Assert.AreEqual<TPasswordDecryption>(TPasswordDecryption.Malformed, Outcome);
 end;
 
 end.
