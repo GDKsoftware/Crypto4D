@@ -11,10 +11,12 @@ type
   TCryptoRandomTests = class
   private
     const
-      ManyBytes   = 100000;
-      ByteValues  = 256;
-      LowestCount = 200;
-      HighestCount = 600;
+      ManyBytes       = 100000;
+      ByteValues      = 256;
+      LowestCount     = 200;
+      HighestCount    = 600;
+      MoreThanOneCall = 40 * 1024 * 1024;
+      TailSize        = 1024;
 
   public
     [Test]
@@ -35,6 +37,9 @@ type
 
     [Test]
     procedure Bytes_ManyBytes_UsesEveryByteValueAboutEquallyOften;
+
+    [Test]
+    procedure Bytes_MoreThanOneSystemCallDelivers_FillsTheWholeArray;
   end;
 
 implementation
@@ -92,6 +97,24 @@ begin
     const IsPlausible = ((Counts[Value] >= LowestCount) and (Counts[Value] <= HighestCount));
     Assert.IsTrue(IsPlausible, Format('byte value %d occurs %d times', [Value, Counts[Value]]));
   end;
+end;
+
+procedure TCryptoRandomTests.Bytes_MoreThanOneSystemCallDelivers_FillsTheWholeArray;
+begin
+  const Bytes = TCryptoRandom.Bytes(MoreThanOneCall);
+
+  const Tail = Copy(Bytes, MoreThanOneCall - TailSize, TailSize);
+  var Nonzero := 0;
+  for var Value in Tail do
+  begin
+    const IsNonzero = (Value <> 0);
+    if IsNonzero then
+      Inc(Nonzero);
+  end;
+
+  const IsFilled = (Nonzero > (TailSize div 2));
+  const Summary  = Format('%d of the last %d bytes are not zero', [Nonzero, TailSize]);
+  Assert.IsTrue(IsFilled, Summary);
 end;
 
 end.
