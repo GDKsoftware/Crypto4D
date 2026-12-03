@@ -7,7 +7,7 @@ the SHA-256 hash `8db1fea94f4e78958aac6e839b483cdd79096d1fe478285f15164f9e58361b
 
 That page states: "The Ed25519 software is in the public domain."
 
-The source has 1024 lines, each with four fields separated by colons: the secret key followed by the public
+The source has 1,024 lines, each with four fields separated by colons: the secret key followed by the public
 key, the public key, the message, and the signature followed by the message, all in hexadecimal. The
 conversion keeps the public key, the message and the 64 byte signature of every line, in the order of the
 source, and drops the secret key. No value was changed.

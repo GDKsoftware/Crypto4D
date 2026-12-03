@@ -18,16 +18,16 @@ The files were written with Python 3.12.10, `cryptography` 48.0.0 (linked with O
 
 Notes:
 
-- `aes_gcm.json` has keys of 16, 24 and 32 bytes, plaintexts from 0 up to 70001 bytes and associated data
+- `aes_gcm.json` has keys of 16, 24 and 32 bytes, plaintexts from 0 up to 70,001 bytes and associated data
   from 0 up to 33 bytes. `sealed` is the ciphertext followed by the 16 byte tag. A case with
   `plaintextSize` has no `plaintext` and no `sealed`: byte `i` of its plaintext is
   `(plaintextSeed + 7 * i) mod 256`, and `sealedSha256` is the SHA-256 digest of the sealed message.
-- `argon2.json` covers memory from 8 KiB up to 19456 KiB, 1 up to 3 passes, 1 up to 4 lanes and outputs
+- `argon2.json` covers memory from 8 KiB up to 19,456 KiB, 1 up to 3 passes, 1 up to 4 lanes and outputs
   from 4 up to 200 bytes, with and without a secret and associated data.
 - `argon2id_strings.json` and `bcrypt.json` hold a password as text, to be hashed as UTF-8, and the
   hash string. The bcrypt strings start with `$2b$` or `$2a$` and have a cost of 4, 5 or 7.
 - `pbkdf2_hmac_sha256.json` has passwords shorter than, as long as and longer than the 64 byte block of
-  SHA-256, and one case with 600000 iterations.
+  SHA-256, and one case with 600,000 iterations.
 
 To make the files again, from the repository root:
 
