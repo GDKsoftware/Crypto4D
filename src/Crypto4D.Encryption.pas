@@ -3,7 +3,10 @@ unit Crypto4D.Encryption;
 interface
 
 uses
-  System.SysUtils;
+  System.SysUtils,
+  Crypto4D.Argon2.Parameters,
+  Crypto4D.PasswordHash.Limits,
+  Crypto4D.PasswordEnvelope;
 
 type
   /// <summary>
@@ -11,17 +14,20 @@ type
   ///   message is the 12 byte nonce, the ciphertext and the 16 byte tag in one array, 28 bytes longer than the
   ///   plaintext. A message that was changed, or that is opened with another key, does not decrypt.
   ///   One key should encrypt no more than 2^32 messages, because the nonces are random.
+  ///   EncryptWithPassword encrypts under a password instead of a key; see TPasswordEnvelope for its format.
   /// </summary>
   TAes256GcmEncryption = class
   private
     class procedure GuardKey(const Key: TBytes); static;
     class function EncodeBase64(const Bytes: TBytes): string; static;
     class function DecodeBase64(const Text: string): TBytes; static;
+    class function DecodeText(const Plaintext: TBytes): string; static;
 
   public
     const
-      KeySize  = 32;
-      Overhead = 28;
+      KeySize          = 32;
+      Overhead         = 28;
+      PasswordOverhead = TPasswordEnvelope.Overhead;
 
     /// <summary>
     ///   Returns a new random key of 32 bytes.
@@ -63,18 +69,123 @@ type
     /// <summary>
     ///   Encrypts the UTF-8 bytes of a text and returns the encrypted message as Base64 without line breaks.
     /// </summary>
+    /// <param name="AssociatedData">Bytes that are authenticated but not encrypted and not stored in the
+    ///   result; may be empty. Decrypting needs the same bytes.</param>
     /// <exception cref="ECrypto4DArgumentError">The key is not 32 bytes.</exception>
     /// <exception cref="ECrypto4DRandomError">The operating system could not deliver random bytes.</exception>
-    class function EncryptString(const Key: TBytes; const Text: string): string; static;
+    class function EncryptString(const Key: TBytes; const Text: string; const AssociatedData: TBytes = nil): string; static;
 
     /// <summary>
-    ///   Decrypts a text made by EncryptString.
+    ///   Decrypts a text made by EncryptString without associated data.
     /// </summary>
     /// <param name="Text">The text when the result is True, otherwise empty.</param>
     /// <returns>True when the message is authentic. False when Encrypted is not such a message, was changed or
     ///   was encrypted with another key.</returns>
     /// <exception cref="ECrypto4DArgumentError">The key is not 32 bytes.</exception>
-    class function TryDecryptString(const Key: TBytes; const Encrypted: string; out Text: string): Boolean; static;
+    class function TryDecryptString(const Key: TBytes; const Encrypted: string; out Text: string): Boolean; overload; static;
+
+    /// <summary>
+    ///   Decrypts a text made by EncryptString with associated data.
+    /// </summary>
+    /// <param name="Text">The text when the result is True, otherwise empty.</param>
+    /// <returns>True when the message is authentic. False when Encrypted is not such a message, was changed, or
+    ///   was encrypted with another key or with other associated data.</returns>
+    /// <exception cref="ECrypto4DArgumentError">The key is not 32 bytes.</exception>
+    class function TryDecryptString(const Key: TBytes; const Encrypted: string; const AssociatedData: TBytes; out Text: string): Boolean; overload; static;
+
+    /// <summary>
+    ///   Encrypts a message under a password, with a key that Argon2id derives from the password with
+    ///   TArgon2Parameters.Recommended. The result holds the parameters, a random salt, a random nonce, the
+    ///   ciphertext and the tag, 57 bytes longer than the plaintext.
+    /// </summary>
+    /// <param name="Password">The password; hashed as its UTF-8 bytes.</param>
+    /// <param name="Plaintext">The message; may be empty.</param>
+    /// <param name="AssociatedData">Bytes that are authenticated but not encrypted and not stored in the
+    ///   result; may be empty. Decrypting needs the same bytes.</param>
+    /// <exception cref="ECrypto4DRandomError">The operating system could not deliver random bytes.</exception>
+    class function EncryptWithPassword(const Password: string;
+                                       const Plaintext: TBytes;
+                                       const AssociatedData: TBytes = nil): TBytes; overload; static;
+
+    /// <summary>
+    ///   Encrypts a message under a password, with Argon2id parameters of your choice. Decrypting a message
+    ///   whose parameters are above TPasswordHashLimits.Standard needs the overload with limits.
+    /// </summary>
+    /// <exception cref="ECrypto4DArgumentError">The parameters are outside the limits of RFC 9106.</exception>
+    /// <exception cref="ECrypto4DRandomError">The operating system could not deliver random bytes.</exception>
+    class function EncryptWithPassword(const Password: string;
+                                       const Plaintext: TBytes;
+                                       const Parameters: TArgon2Parameters;
+                                       const AssociatedData: TBytes = nil): TBytes; overload; static;
+
+    /// <summary>
+    ///   Decrypts a message made by EncryptWithPassword without associated data, within
+    ///   TPasswordHashLimits.Standard.
+    /// </summary>
+    /// <param name="Plaintext">The message when the result is True, otherwise empty.</param>
+    /// <returns>False when the message is too short, has an unknown version, asks for more than the limits,
+    ///   was changed, or was encrypted with another password.</returns>
+    class function TryDecryptWithPassword(const Password: string;
+                                          const Encrypted: TBytes;
+                                          out Plaintext: TBytes): Boolean; overload; static;
+
+    /// <summary>
+    ///   Decrypts a message made by EncryptWithPassword with associated data, within
+    ///   TPasswordHashLimits.Standard.
+    /// </summary>
+    class function TryDecryptWithPassword(const Password: string;
+                                          const Encrypted, AssociatedData: TBytes;
+                                          out Plaintext: TBytes): Boolean; overload; static;
+
+    /// <summary>
+    ///   Decrypts a message made by EncryptWithPassword within limits of your choice. A message whose Argon2id
+    ///   parameters are above Limits gives False before Argon2id runs.
+    /// </summary>
+    class function TryDecryptWithPassword(const Password: string;
+                                          const Encrypted, AssociatedData: TBytes;
+                                          const Limits: TPasswordHashLimits;
+                                          out Plaintext: TBytes): Boolean; overload; static;
+
+    /// <summary>
+    ///   Encrypts the UTF-8 bytes of a text under a password and returns the message of EncryptWithPassword as
+    ///   Base64 without line breaks.
+    /// </summary>
+    /// <exception cref="ECrypto4DRandomError">The operating system could not deliver random bytes.</exception>
+    class function EncryptStringWithPassword(const Password, Text: string;
+                                             const AssociatedData: TBytes = nil): string; overload; static;
+
+    /// <summary>
+    ///   Encrypts the UTF-8 bytes of a text under a password with Argon2id parameters of your choice.
+    /// </summary>
+    /// <exception cref="ECrypto4DArgumentError">The parameters are outside the limits of RFC 9106.</exception>
+    /// <exception cref="ECrypto4DRandomError">The operating system could not deliver random bytes.</exception>
+    class function EncryptStringWithPassword(const Password, Text: string;
+                                             const Parameters: TArgon2Parameters;
+                                             const AssociatedData: TBytes = nil): string; overload; static;
+
+    /// <summary>
+    ///   Decrypts a text made by EncryptStringWithPassword without associated data, within
+    ///   TPasswordHashLimits.Standard.
+    /// </summary>
+    /// <param name="Text">The text when the result is True, otherwise empty.</param>
+    class function TryDecryptStringWithPassword(const Password, Encrypted: string;
+                                                out Text: string): Boolean; overload; static;
+
+    /// <summary>
+    ///   Decrypts a text made by EncryptStringWithPassword with associated data, within
+    ///   TPasswordHashLimits.Standard.
+    /// </summary>
+    class function TryDecryptStringWithPassword(const Password, Encrypted: string;
+                                                const AssociatedData: TBytes;
+                                                out Text: string): Boolean; overload; static;
+
+    /// <summary>
+    ///   Decrypts a text made by EncryptStringWithPassword within limits of your choice.
+    /// </summary>
+    class function TryDecryptStringWithPassword(const Password, Encrypted: string;
+                                                const AssociatedData: TBytes;
+                                                const Limits: TPasswordHashLimits;
+                                                out Text: string): Boolean; overload; static;
   end;
 
 implementation
@@ -124,11 +235,11 @@ begin
   Result := TAesGcm.TryOpen(Key, Nonce, Sealed, AssociatedData, Plaintext);
 end;
 
-class function TAes256GcmEncryption.EncryptString(const Key: TBytes; const Text: string): string;
+class function TAes256GcmEncryption.EncryptString(const Key: TBytes; const Text: string; const AssociatedData: TBytes): string;
 begin
   const Plaintext = TEncoding.UTF8.GetBytes(Text);
   try
-    const Encrypted = Encrypt(Key, Plaintext);
+    const Encrypted = Encrypt(Key, Plaintext, AssociatedData);
     Result := EncodeBase64(Encrypted);
   finally
     TByteArrays.Wipe(Plaintext);
@@ -137,20 +248,111 @@ end;
 
 class function TAes256GcmEncryption.TryDecryptString(const Key: TBytes; const Encrypted: string; out Text: string): Boolean;
 begin
+  Result := TryDecryptString(Key, Encrypted, nil, Text);
+end;
+
+class function TAes256GcmEncryption.TryDecryptString(const Key: TBytes; const Encrypted: string; const AssociatedData: TBytes; out Text: string): Boolean;
+begin
   Text := '';
   GuardKey(Key);
 
   const Message = DecodeBase64(Encrypted);
   var Plaintext: TBytes;
-  const IsAuthentic = TryDecrypt(Key, Message, Plaintext);
+  const IsAuthentic = TryDecrypt(Key, Message, AssociatedData, Plaintext);
   if not IsAuthentic then
     Exit(False);
 
+  Text   := DecodeText(Plaintext);
+  Result := True;
+end;
+
+class function TAes256GcmEncryption.EncryptWithPassword(const Password: string;
+                                                        const Plaintext: TBytes;
+                                                        const AssociatedData: TBytes): TBytes;
+begin
+  const Recommended = TArgon2Parameters.Recommended;
+  Result := EncryptWithPassword(Password, Plaintext, Recommended, AssociatedData);
+end;
+
+class function TAes256GcmEncryption.EncryptWithPassword(const Password: string;
+                                                        const Plaintext: TBytes;
+                                                        const Parameters: TArgon2Parameters;
+                                                        const AssociatedData: TBytes): TBytes;
+begin
+  Result := TPasswordEnvelope.Seal(Password, Plaintext, Parameters, AssociatedData);
+end;
+
+class function TAes256GcmEncryption.TryDecryptWithPassword(const Password: string;
+                                                           const Encrypted: TBytes;
+                                                           out Plaintext: TBytes): Boolean;
+begin
+  Result := TryDecryptWithPassword(Password, Encrypted, nil, Plaintext);
+end;
+
+class function TAes256GcmEncryption.TryDecryptWithPassword(const Password: string;
+                                                           const Encrypted, AssociatedData: TBytes;
+                                                           out Plaintext: TBytes): Boolean;
+begin
+  const Standard = TPasswordHashLimits.Standard;
+  Result := TryDecryptWithPassword(Password, Encrypted, AssociatedData, Standard, Plaintext);
+end;
+
+class function TAes256GcmEncryption.TryDecryptWithPassword(const Password: string;
+                                                           const Encrypted, AssociatedData: TBytes;
+                                                           const Limits: TPasswordHashLimits;
+                                                           out Plaintext: TBytes): Boolean;
+begin
+  Result := TPasswordEnvelope.TryOpen(Password, Encrypted, AssociatedData, Limits, Plaintext);
+end;
+
+class function TAes256GcmEncryption.EncryptStringWithPassword(const Password, Text: string;
+                                                              const AssociatedData: TBytes): string;
+begin
+  const Recommended = TArgon2Parameters.Recommended;
+  Result := EncryptStringWithPassword(Password, Text, Recommended, AssociatedData);
+end;
+
+class function TAes256GcmEncryption.EncryptStringWithPassword(const Password, Text: string;
+                                                              const Parameters: TArgon2Parameters;
+                                                              const AssociatedData: TBytes): string;
+begin
+  const Plaintext = TEncoding.UTF8.GetBytes(Text);
   try
-    Text := TEncoding.UTF8.GetString(Plaintext);
+    const Encrypted = EncryptWithPassword(Password, Plaintext, Parameters, AssociatedData);
+    Result := EncodeBase64(Encrypted);
   finally
     TByteArrays.Wipe(Plaintext);
   end;
+end;
+
+class function TAes256GcmEncryption.TryDecryptStringWithPassword(const Password, Encrypted: string;
+                                                                 out Text: string): Boolean;
+begin
+  Result := TryDecryptStringWithPassword(Password, Encrypted, nil, Text);
+end;
+
+class function TAes256GcmEncryption.TryDecryptStringWithPassword(const Password, Encrypted: string;
+                                                                 const AssociatedData: TBytes;
+                                                                 out Text: string): Boolean;
+begin
+  const Standard = TPasswordHashLimits.Standard;
+  Result := TryDecryptStringWithPassword(Password, Encrypted, AssociatedData, Standard, Text);
+end;
+
+class function TAes256GcmEncryption.TryDecryptStringWithPassword(const Password, Encrypted: string;
+                                                                 const AssociatedData: TBytes;
+                                                                 const Limits: TPasswordHashLimits;
+                                                                 out Text: string): Boolean;
+begin
+  Text := '';
+
+  const Message = DecodeBase64(Encrypted);
+  var Plaintext: TBytes;
+  const IsAuthentic = TryDecryptWithPassword(Password, Message, AssociatedData, Limits, Plaintext);
+  if not IsAuthentic then
+    Exit(False);
+
+  Text   := DecodeText(Plaintext);
   Result := True;
 end;
 
@@ -179,6 +381,15 @@ begin
     Result := Encoding.DecodeStringToBytes(Text);
   finally
     Encoding.Free;
+  end;
+end;
+
+class function TAes256GcmEncryption.DecodeText(const Plaintext: TBytes): string;
+begin
+  try
+    Result := TEncoding.UTF8.GetString(Plaintext);
+  finally
+    TByteArrays.Wipe(Plaintext);
   end;
 end;
 

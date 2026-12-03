@@ -15,6 +15,8 @@ type
       UnicodeMessage   = 'Wachtwoord: p'#$00E4'ssw'#$00F6'rd '#$5BC6#$7801' '#$D83D#$DD11;
       LongTextLength   = 5000;
       BitsPerByte      = 8;
+      RecordId         = 'record 42';
+      OtherRecordId    = 'record 43';
 
     var
       FKey: TBytes;
@@ -83,6 +85,9 @@ type
 
     [Test]
     procedure TryDecryptString_OtherKey_ReturnsFalseAndEmptyText;
+
+    [Test]
+    procedure EncryptString_WithAssociatedData_DecryptsOnlyWithTheSameData;
   end;
 
 implementation
@@ -272,6 +277,24 @@ begin
 
   Assert.IsFalse(IsDecrypted);
   Assert.AreEqual('', Decrypted);
+end;
+
+procedure TAes256GcmEncryptionTests.EncryptString_WithAssociatedData_DecryptsOnlyWithTheSameData;
+begin
+  const SameId    = TEncoding.UTF8.GetBytes(RecordId);
+  const OtherId   = TEncoding.UTF8.GetBytes(OtherRecordId);
+  const Encrypted = TAes256GcmEncryption.EncryptString(FKey, Message, SameId);
+
+  var Decrypted: string;
+  const OpensWithSame    = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, SameId, Decrypted);
+  const SameText         = Decrypted;
+  const OpensWithOther   = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, OtherId, Decrypted);
+  const OpensWithoutData = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, Decrypted);
+
+  Assert.IsTrue(OpensWithSame, 'same associated data');
+  Assert.AreEqual(Message, SameText);
+  Assert.IsFalse(OpensWithOther, 'other associated data');
+  Assert.IsFalse(OpensWithoutData, 'no associated data');
 end;
 
 end.

@@ -66,6 +66,7 @@ contains
   Crypto4D.PasswordHash.Fields in '..\src\Crypto4D.PasswordHash.Fields.pas',
   Crypto4D.PasswordHash.Argon2 in '..\src\Crypto4D.PasswordHash.Argon2.pas',
   Crypto4D.PasswordHash.Bcrypt in '..\src\Crypto4D.PasswordHash.Bcrypt.pas',
-  Crypto4D.PasswordHash.Pbkdf2 in '..\src\Crypto4D.PasswordHash.Pbkdf2.pas';
+  Crypto4D.PasswordHash.Pbkdf2 in '..\src\Crypto4D.PasswordHash.Pbkdf2.pas',
+  Crypto4D.PasswordEnvelope in '..\src\Crypto4D.PasswordEnvelope.pas';
 
 end.
