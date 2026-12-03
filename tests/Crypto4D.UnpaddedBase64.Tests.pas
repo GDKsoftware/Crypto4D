@@ -46,6 +46,9 @@ type
 
     [Test]
     procedure Encode_BcryptAlphabet_MapsZeroBitsToDot;
+
+    [Test]
+    procedure TryDecode_EveryCharacter_AcceptsExactlyTheAlphabet;
   end;
 
 implementation
@@ -130,6 +133,31 @@ begin
   const Actual = TUnpaddedBase64.Encode(Zeros, TUnpaddedBase64.BcryptAlphabet);
 
   Assert.AreEqual('....', Actual);
+end;
+
+procedure TUnpaddedBase64Tests.TryDecode_EveryCharacter_AcceptsExactlyTheAlphabet;
+begin
+  var Mismatches := 0;
+  for var Alphabet in [TUnpaddedBase64.StandardAlphabet, TUnpaddedBase64.BcryptAlphabet] do
+  begin
+    for var Code := 0 to High(Word) do
+    begin
+      const Character = Char(Code);
+      const Expected  = Alphabet.IndexOf(Character);
+      const Encoded   = string(Character) + Alphabet[1];
+      var Decoded: TBytes;
+      const IsDecoded = TUnpaddedBase64.TryDecode(Encoded, Alphabet, Decoded);
+
+      const ShouldDecode = (Expected >= 0);
+      var IsRight        := (IsDecoded = ShouldDecode);
+      if IsDecoded and ShouldDecode then
+        IsRight := (Decoded[0] shr 2 = Expected);
+      if not IsRight then
+        Inc(Mismatches);
+    end;
+  end;
+
+  Assert.AreEqual(0, Mismatches);
 end;
 
 end.

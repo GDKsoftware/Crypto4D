@@ -16,9 +16,10 @@ type
       BitsPerCharacter = 6;
       BitsPerByte      = 8;
       CharacterMask    = $3F;
-      NotFound         = -1;
+      NotFoundFlag     = $100;
 
-    class function ValueOf(const Character: Char; const Alphabet: string): Integer; static;
+    class function ValueOf(const Character: Char; const Alphabet: string): UInt32; static;
+    class function EqualMask(const Left, Right: Char): UInt32; static;
 
   public
     const
@@ -42,6 +43,8 @@ type
     /// <param name="Bytes">The decoded bytes when the result is True, otherwise empty.</param>
     /// <returns>False when Text holds a character outside the alphabet, padding included, or has a length
     ///   that no number of bytes encodes to.</returns>
+    /// <remarks>Each character is compared with every character of the alphabet, with masks and without a
+    ///   branch, so the time does not depend on the value of the text, only on its length.</remarks>
     class function TryDecode(const Text, Alphabet: string; out Bytes: TBytes): Boolean; static;
   end;
 
@@ -86,18 +89,17 @@ begin
   var Decoded: TBytes;
   SetLength(Decoded, (TextLength * BitsPerCharacter) div BitsPerByte);
 
-  var Buffer: UInt32 := 0;
-  var BitCount := 0;
-  var Position := 0;
+  var Buffer: UInt32   := 0;
+  var Missing: UInt32  := 0;
+  var BitCount         := 0;
+  var Position         := 0;
   for var Character in Text do
   begin
-    const Value      = ValueOf(Character, Alphabet);
-    const IsInAlphabet = (Value <> NotFound);
-    if not IsInAlphabet then
-      Exit(False);
-
-    Buffer := ((Buffer shl BitsPerCharacter) or UInt32(Value)) and $FFFF;
+    const Value = ValueOf(Character, Alphabet);
+    Missing := Missing or (Value and NotFoundFlag);
+    Buffer  := ((Buffer shl BitsPerCharacter) or (Value and CharacterMask)) and $FFFF;
     Inc(BitCount, BitsPerCharacter);
+
     const HasWholeByte = (BitCount >= BitsPerByte);
     if HasWholeByte then
     begin
@@ -107,19 +109,35 @@ begin
     end;
   end;
 
+  const IsInAlphabet = (Missing = 0);
+  if not IsInAlphabet then
+    Exit(False);
+
   Bytes  := Decoded;
   Result := True;
 end;
 
-class function TUnpaddedBase64.ValueOf(const Character: Char; const Alphabet: string): Integer;
+class function TUnpaddedBase64.ValueOf(const Character: Char; const Alphabet: string): UInt32;
 begin
-  Result := NotFound;
+  var Value: UInt32 := 0;
+  var Found: UInt32 := 0;
   for var Index := 1 to Length(Alphabet) do
   begin
-    const IsMatch = (Alphabet[Index] = Character);
-    if IsMatch then
-      Exit(Index - 1);
+    const Mask = EqualMask(Alphabet[Index], Character);
+    Value := Value or (Mask and UInt32(Index - 1));
+    Found := Found or Mask;
   end;
+
+  Result := Value or ((not Found) and NotFoundFlag);
 end;
+
+{$IFOPT Q+}{$DEFINE CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS OFF}{$ENDIF}
+class function TUnpaddedBase64.EqualMask(const Left, Right: Char): UInt32;
+begin
+  const Difference = UInt32(Ord(Left) xor Ord(Right));
+  const IsEqualBit = (Difference - UInt32(1)) shr 31;
+  Result := UInt32(0) - IsEqualBit;
+end;
+{$IFDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS ON}{$UNDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$ENDIF}
 
 end.
