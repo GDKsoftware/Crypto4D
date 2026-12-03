@@ -7,8 +7,8 @@ uses
 
 type
   /// <summary>
-  ///   Reading and writing the parts of a password hash string that the formats share: the fields between "$"
-  ///   signs, decimal numbers, and salt and hash in unpadded Base64.
+  ///   Reading the structure that the formats of password hash strings share: the fields between "$" signs and
+  ///   decimal numbers.
   /// </summary>
   TPasswordHashFields = class
   private
@@ -25,13 +25,12 @@ type
     const
       FieldSeparator          = '$';
       ParameterSeparator      = ',';
-      SaltSize                = 16;
-      HashSize                = 32;
-      MinimumVerifiedHashSize = 16;
-      MaximumVerifiedHashSize = 1024;
+      IdentifierField         = 1;
+      MaximumStoredHashLength = 4096;
 
     /// <summary>
-    ///   Splits a stored hash at its "$" signs. False when it does not start with "$" followed by an identifier.
+    ///   Splits a stored hash at its "$" signs. False when it is longer than MaximumStoredHashLength characters,
+    ///   or does not start with "$" followed by an identifier.
     /// </summary>
     class function TrySplit(const StoredHash: string; out Fields: TArray<string>): Boolean; static;
 
@@ -49,26 +48,18 @@ type
     ///   Reads 1 up to 10 decimal digits, leading zeros included, into a value up to High(Integer).
     /// </summary>
     class function TryParseDigits(const Text: string; out Value: Integer): Boolean; static;
-
-    /// <summary>
-    ///   Decodes salt and hash in the standard alphabet. False when either does not decode or the hash is shorter
-    ///   than MinimumVerifiedHashSize or longer than MaximumVerifiedHashSize bytes.
-    /// </summary>
-    class function TryDecodeSaltAndHash(const SaltText, HashText: string; out Salt, Hash: TBytes): Boolean; static;
-
-    /// <summary>
-    ///   Encodes bytes in unpadded Base64 with the standard alphabet.
-    /// </summary>
-    class function Encode(const Bytes: TBytes): string; static;
   end;
 
 implementation
 
-uses
-  Crypto4D.UnpaddedBase64;
-
 class function TPasswordHashFields.TrySplit(const StoredHash: string; out Fields: TArray<string>): Boolean;
 begin
+  Fields := nil;
+
+  const IsTooLong = (Length(StoredHash) > MaximumStoredHashLength);
+  if IsTooLong then
+    Exit(False);
+
   Fields := StoredHash.Split([FieldSeparator]);
 
   const HasIdentifier = (Length(Fields) >= MinimumFieldCount);
@@ -126,21 +117,6 @@ end;
 class function TPasswordHashFields.IsDigit(const Character: Char): Boolean;
 begin
   Result := (Character >= FirstDigit) and (Character <= LastDigit);
-end;
-
-class function TPasswordHashFields.TryDecodeSaltAndHash(const SaltText, HashText: string; out Salt, Hash: TBytes): Boolean;
-begin
-  Hash := nil;
-  const IsDecoded = (TUnpaddedBase64.TryDecode(SaltText, TUnpaddedBase64.StandardAlphabet, Salt) and
-                     TUnpaddedBase64.TryDecode(HashText, TUnpaddedBase64.StandardAlphabet, Hash));
-
-  const HashSizeFound = Length(Hash);
-  Result := IsDecoded and (HashSizeFound >= MinimumVerifiedHashSize) and (HashSizeFound <= MaximumVerifiedHashSize);
-end;
-
-class function TPasswordHashFields.Encode(const Bytes: TBytes): string;
-begin
-  Result := TUnpaddedBase64.Encode(Bytes, TUnpaddedBase64.StandardAlphabet);
 end;
 
 end.

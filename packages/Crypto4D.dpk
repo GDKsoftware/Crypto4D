@@ -51,7 +51,8 @@ contains
   Crypto4D.Aes in '..\src\Crypto4D.Aes.pas',
   Crypto4D.Ghash in '..\src\Crypto4D.Ghash.pas',
   Crypto4D.AesGcm in '..\src\Crypto4D.AesGcm.pas',
-  Crypto4D.Encryption in '..\src\Crypto4D.Encryption.pas',
+  Crypto4D.EncryptionText in '..\src\Crypto4D.EncryptionText.pas',
+  Crypto4D.Aes256GcmEncryption in '..\src\Crypto4D.Aes256GcmEncryption.pas',
   Crypto4D.Blake2b in '..\src\Crypto4D.Blake2b.pas',
   Crypto4D.Argon2 in '..\src\Crypto4D.Argon2.pas',
   Crypto4D.BlowfishTables in '..\src\Crypto4D.BlowfishTables.pas',
@@ -63,12 +64,14 @@ contains
   Crypto4D.Argon2.Variant in '..\src\Crypto4D.Argon2.Variant.pas',
   Crypto4D.Argon2.Parameters in '..\src\Crypto4D.Argon2.Parameters.pas',
   Crypto4D.PasswordHash.Limits in '..\src\Crypto4D.PasswordHash.Limits.pas',
-  Crypto4D.PasswordHash.Verification in '..\src\Crypto4D.PasswordHash.Verification.pas',
+  Crypto4D.PasswordHash.VerificationOutcome in '..\src\Crypto4D.PasswordHash.VerificationOutcome.pas',
   Crypto4D.PasswordHash.Fields in '..\src\Crypto4D.PasswordHash.Fields.pas',
+  Crypto4D.PasswordHash.Encoding in '..\src\Crypto4D.PasswordHash.Encoding.pas',
   Crypto4D.PasswordHash.Argon2 in '..\src\Crypto4D.PasswordHash.Argon2.pas',
   Crypto4D.PasswordHash.Bcrypt in '..\src\Crypto4D.PasswordHash.Bcrypt.pas',
   Crypto4D.PasswordHash.Pbkdf2 in '..\src\Crypto4D.PasswordHash.Pbkdf2.pas',
-  Crypto4D.PasswordDecryption in '..\src\Crypto4D.PasswordDecryption.pas',
-  Crypto4D.PasswordEnvelope in '..\src\Crypto4D.PasswordEnvelope.pas';
+  Crypto4D.PasswordEncryption.DecryptionOutcome in '..\src\Crypto4D.PasswordEncryption.DecryptionOutcome.pas',
+  Crypto4D.PasswordEnvelope in '..\src\Crypto4D.PasswordEnvelope.pas',
+  Crypto4D.PasswordEncryption in '..\src\Crypto4D.PasswordEncryption.pas';
 
 end.

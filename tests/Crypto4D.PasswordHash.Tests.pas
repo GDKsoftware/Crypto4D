@@ -8,37 +8,54 @@ uses
   DUnitX.TestFramework,
   Crypto4D.Argon2.Parameters,
   Crypto4D.PasswordHash.Limits,
-  Crypto4D.PasswordHash.Verification;
+  Crypto4D.PasswordHash.Limits.TestSupport,
+  Crypto4D.PasswordHash.VerificationOutcome;
 
 type
   [TestFixture]
   TPasswordHashTests = class
   private
     const
-      Password              = 'correct horse battery staple';
-      OtherPassword         = 'correct horse battery stapler';
-      Argon2StringsFile     = 'python-crosscheck/argon2id_strings.json';
-      Argon2StringsTotal    = 27;
-      BcryptStringsFile     = 'python-crosscheck/bcrypt.json';
-      BcryptStringsTotal    = 48;
-      CryptBlowfishFile     = 'crypt-blowfish/bcrypt.json';
-      CryptBlowfishAscii    = 5;
-      LowestBcryptCost      = 4;
-      BcryptStringLength    = 60;
-      FewIterations         = 1000;
-      SmallArgon2Hash       = '$argon2id$v=19$m=8,t=1,p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo';
-      SmallArgon2Password   = 'a';
-      LongBcryptHash        = '$2a$05$abcdefghijklmnopqrstuu5s2v8.iXieOjg/.AySBTTZIIVFJeBui';
-      First72Characters     = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-      Argon2CostPrefix      = 'Argon2';
-      Argon2MemoryCost      = 'Argon2Memory';
-      Argon2PassesCost      = 'Argon2Passes';
-      Argon2ParallelismCost = 'Argon2Parallelism';
-      BcryptCost            = 'BcryptCost';
+      Password            = 'correct horse battery staple';
+      OtherPassword       = 'correct horse battery stapler';
+      Argon2StringsFile   = 'python-crosscheck/argon2id_strings.json';
+      Argon2StringsTotal  = 27;
+      BcryptStringsFile   = 'python-crosscheck/bcrypt.json';
+      BcryptStringsTotal  = 48;
+      CryptBlowfishFile   = 'crypt-blowfish/bcrypt.json';
+      CryptBlowfishAscii  = 5;
+      LowestBcryptCost    = 4;
+      BcryptStringLength  = 60;
+      Argon2StringLength  = 97;
+      FewIterations       = 1000;
+      SmallMemoryKiB      = 64;
+      SmallPasses         = 2;
+      SmallParallelism    = 2;
+      MoreMemoryKiB       = 128;
+      LongestBcryptKey    = 72;
+      HighestAscii        = $7F;
+      TestCaseSeparator   = ';';
+      ParameterSeparator  = ',';
+      SmallArgon2Password = 'a';
+      SmallSalt           = 'YSaCcwco8fwHwp2By4cCBg';
+      SmallHash           = 'QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo';
+      SmallSaltAndHash    = SmallSalt + '$' + SmallHash;
+      SmallArgon2Prefix   = '$argon2id$v=19$m=8;t=1;p=1$';
+      UnknownArgon2Prefix = '$argon2x$v=19$m=8;t=1;p=1$';
+      RecommendedPrefix   = '$argon2id$v=19$m=19456;t=2;p=1$';
+      BcryptCost17Prefix  = '$2b$17$';
+      SmallArgon2Hash     = '$argon2id$v=19$m=8,t=1,p=1$' + SmallSaltAndHash;
+      BcryptSaltAndHash   = 'CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW';
+      Pbkdf2Salt          = 'AAECAwQFBgcICQoLDA0ODw';
+      Pbkdf2Hash          = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
+      Pbkdf2SaltAndHash   = Pbkdf2Salt + '$' + Pbkdf2Hash;
+      LongBcryptHash      = '$2a$05$abcdefghijklmnopqrstuu5s2v8.iXieOjg/.AySBTTZIIVFJeBui';
+      First72Characters   = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
     function SmallParameters: TArgon2Parameters;
-    function StoredHashFor(const Cost: string): string;
-    function LimitsAround(const Cost: string; const Offset: Integer): TPasswordHashLimits;
+    function SmallCost: TTestedCost;
+    function WithCommas(const Text: string): string;
+    function StoredHashFor(const Cost: TLimitedCost): string;
     function IsAscii(const Bytes: TBytes): Boolean;
     procedure CheckStrings(const FileName: string; const ExpectedTotal: Integer);
 
@@ -56,7 +73,7 @@ type
     procedure HashArgon2id_OwnParameters_AreInTheStringAndVerify;
 
     [Test]
-    procedure HashArgon2id_ParametersOutsideLimits_RaisesArgumentError;
+    procedure HashArgon2id_DefaultParameters_RaisesArgumentError;
 
     [Test]
     procedure HashBcrypt_ThenVerify_AcceptsThePasswordAndRejectsAnother;
@@ -104,41 +121,48 @@ type
 
     [Test]
     [TestCase('Empty', '')]
-    [TestCase('PlainText', 'correct horse battery staple')]
+    [TestCase('PlainText', Password)]
     [TestCase('OnlySeparator', '$')]
     [TestCase('UnknownAlgorithm', '$5$rounds=5000$saltsalt$hash')]
-    [TestCase('NoLeadingSeparator', 'argon2id$v=19$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2WithoutHash', '$argon2id$v=19$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg')]
-    [TestCase('Argon2Version16', '$argon2id$v=16$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2WithoutVersion', '$argon2id$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2UnknownVariant', '$argon2x$v=19$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2LeadingZero', '$argon2id$v=19$m=08;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2OtherOrder', '$argon2id$v=19$t=1;m=8;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2MissingLanes', '$argon2id$v=19$m=8;t=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2TooLittleMemory', '$argon2id$v=19$m=7;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2NoPasses', '$argon2id$v=19$m=8;t=0;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2NumberTooLarge', '$argon2id$v=19$m=8;t=99999999999;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2NegativeNumber', '$argon2id$v=19$m=8;t=-1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2ShortSalt', '$argon2id$v=19$m=8;t=1;p=1$YSaCcwc$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2SaltWithPadding', '$argon2id$v=19$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg==$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2ShortHash', '$argon2id$v=19$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0v')]
-    [TestCase('Argon2EmptyHash', '$argon2id$v=19$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$')]
-    [TestCase('Argon2ExtraField', '$argon2id$v=19$m=8;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo$')]
-    [TestCase('BcryptVersion2x', '$2x$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
-    [TestCase('BcryptVersion2', '$2$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
-    [TestCase('BcryptCostTooLow', '$2a$03$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
-    [TestCase('BcryptCostTooHigh', '$2a$32$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
-    [TestCase('BcryptCostOfOneDigit', '$2a$5$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
-    [TestCase('BcryptCostNotANumber', '$2a$0x$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
+    [TestCase('NoLeadingSeparator', 'argon2id$v=19$m=8;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2WithoutHash', SmallArgon2Prefix + SmallSalt)]
+    [TestCase('Argon2Version16', '$argon2id$v=16$m=8;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2WithoutVersion', '$argon2id$m=8;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2UnknownVariant', UnknownArgon2Prefix + SmallSaltAndHash)]
+    [TestCase('Argon2LeadingZero', '$argon2id$v=19$m=08;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2OtherOrder', '$argon2id$v=19$t=1;m=8;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2MissingLanes', '$argon2id$v=19$m=8;t=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2TooLittleMemory', '$argon2id$v=19$m=7;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2NoPasses', '$argon2id$v=19$m=8;t=0;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2NumberTooLarge', '$argon2id$v=19$m=8;t=99999999999;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2NegativeNumber', '$argon2id$v=19$m=8;t=-1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2ShortSalt', SmallArgon2Prefix + 'YSaCcwc$' + SmallHash)]
+    [TestCase('Argon2SaltWithPadding', SmallArgon2Prefix + SmallSalt + '==$' + SmallHash)]
+    [TestCase('Argon2SaltWithLeftoverBits', SmallArgon2Prefix + 'YSaCcwco8fwHwp2By4cCBh$' + SmallHash)]
+    [TestCase('Argon2ShortHash', SmallArgon2Prefix + SmallSalt + '$QRSbvTtC17hlOJkrPP0v')]
+    [TestCase('Argon2EmptyHash', SmallArgon2Prefix + SmallSalt + '$')]
+    [TestCase('Argon2ExtraField', SmallArgon2Prefix + SmallSaltAndHash + '$')]
+    [TestCase('BcryptVersion2x', '$2x$05$' + BcryptSaltAndHash)]
+    [TestCase('BcryptVersion2', '$2$05$' + BcryptSaltAndHash)]
+    [TestCase('BcryptCostTooLow', '$2a$03$' + BcryptSaltAndHash)]
+    [TestCase('BcryptCostTooHigh', '$2a$32$' + BcryptSaltAndHash)]
+    [TestCase('BcryptCostOfOneDigit', '$2a$5$' + BcryptSaltAndHash)]
+    [TestCase('BcryptCostNotANumber', '$2a$0x$' + BcryptSaltAndHash)]
     [TestCase('BcryptOneCharacterShort', '$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOe')]
-    [TestCase('BcryptOneCharacterLong', '$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeWW')]
+    [TestCase('BcryptOneCharacterLong', '$2a$05$' + BcryptSaltAndHash + 'W')]
     [TestCase('BcryptCharacterOutsideAlphabet', '$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyO+W')]
-    [TestCase('Pbkdf2LengthMismatch', '$pbkdf2-sha256$i=1000;l=31$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')]
-    [TestCase('Pbkdf2WithoutLength', '$pbkdf2-sha256$i=1000$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')]
-    [TestCase('Pbkdf2NoIterations', '$pbkdf2-sha256$i=0;l=32$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')]
-    [TestCase('Pbkdf2ShortHash', '$pbkdf2-sha256$i=1000;l=8$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgc')]
-    [TestCase('Pbkdf2OtherHashFunction', '$pbkdf2-sha512$i=1000;l=32$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')]
-    procedure Verify_MalformedOrUnsupportedHash_ReturnsFalse(const StoredHash: string);
+    [TestCase('Pbkdf2LengthMismatch', '$pbkdf2-sha256$i=1000;l=31$' + Pbkdf2SaltAndHash)]
+    [TestCase('Pbkdf2LengthNot32', '$pbkdf2-sha256$i=1000;l=16$' + Pbkdf2Salt + '$AAECAwQFBgcICQoLDA0ODw')]
+    [TestCase('Pbkdf2WithoutLength', '$pbkdf2-sha256$i=1000$' + Pbkdf2SaltAndHash)]
+    [TestCase('Pbkdf2NoIterations', '$pbkdf2-sha256$i=0;l=32$' + Pbkdf2SaltAndHash)]
+    [TestCase('Pbkdf2EmptySalt', '$pbkdf2-sha256$i=1000;l=32$$' + Pbkdf2Hash)]
+    [TestCase('Pbkdf2SaltOf7Bytes', '$pbkdf2-sha256$i=1000;l=32$AAECAwQFBg$' + Pbkdf2Hash)]
+    [TestCase('Pbkdf2ShortHash', '$pbkdf2-sha256$i=1000;l=8$' + Pbkdf2Salt + '$AAECAwQFBgc')]
+    [TestCase('Pbkdf2OtherHashFunction', '$pbkdf2-sha512$i=1000;l=32$' + Pbkdf2SaltAndHash)]
+    procedure TryVerify_MalformedOrUnsupportedHash_ReturnsUnsupported(const StoredHash: string);
+
+    [Test]
+    procedure TryVerify_StoredHashLongerThan4096Characters_ReturnsUnsupported;
 
     [Test]
     [TestCase('MorePasses', 't=1,t=2')]
@@ -152,18 +176,19 @@ type
     procedure NeedsRehash_HashOfHash_ReturnsFalse;
 
     [Test]
-    [TestCase('Bcrypt', '$2b$12$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
-    [TestCase('Pbkdf2', '$pbkdf2-sha256$i=600000;l=32$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')]
-    [TestCase('Argon2i', '$argon2i$v=19$m=19456;t=2;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('LessMemory', '$argon2id$v=19$m=19455;t=2;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('FewerPasses', '$argon2id$v=19$m=19456;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
+    [TestCase('Bcrypt', '$2b$12$' + BcryptSaltAndHash)]
+    [TestCase('Pbkdf2', '$pbkdf2-sha256$i=600000;l=32$' + Pbkdf2SaltAndHash)]
+    [TestCase('Argon2i', '$argon2i$v=19$m=19456;t=2;p=1$' + SmallSaltAndHash)]
+    [TestCase('LessMemory', '$argon2id$v=19$m=19455;t=2;p=1$' + SmallSaltAndHash)]
+    [TestCase('FewerPasses', '$argon2id$v=19$m=19456;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('DamagedArgon2id', RecommendedPrefix + SmallSalt + '$')]
     [TestCase('Garbage', 'not a hash')]
     [TestCase('Empty', '')]
     procedure NeedsRehash_WeakerOrOtherHash_ReturnsTrue(const StoredHash: string);
 
     [Test]
-    [TestCase('Same', '$argon2id$v=19$m=19456;t=2;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Stronger', '$argon2id$v=19$m=65536;t=3;p=4$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
+    [TestCase('Same', RecommendedPrefix + SmallSaltAndHash)]
+    [TestCase('Stronger', '$argon2id$v=19$m=65536;t=3;p=4$' + SmallSaltAndHash)]
     procedure NeedsRehash_Argon2idAtLeastAsStrong_ReturnsFalse(const StoredHash: string);
 
     [Test]
@@ -176,41 +201,51 @@ type
     procedure TryVerify_WrongPassword_ReturnsFalseWithMismatch;
 
     [Test]
-    procedure TryVerify_MalformedHash_ReturnsFalseWithUnsupported;
-
-    [Test]
-    [TestCase('BcryptCost', '$2b$17$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
-    [TestCase('Argon2Memory', '$argon2id$v=19$m=1048577;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2MemoryLargest', '$argon2id$v=19$m=2147483647;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2Passes', '$argon2id$v=19$m=8;t=11;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Argon2Parallelism', '$argon2id$v=19$m=136;t=1;p=17$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
-    [TestCase('Pbkdf2Iterations', '$pbkdf2-sha256$i=10000001;l=32$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')]
-    procedure TryVerify_CostAboveStandardLimits_ReturnsExceedsLimits(const StoredHash: string);
+    [TestCase('BcryptCost', BcryptCost17Prefix + BcryptSaltAndHash)]
+    [TestCase('Argon2Memory', '$argon2id$v=19$m=1048577;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2MemoryLargest', '$argon2id$v=19$m=2147483647;t=1;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2Passes', '$argon2id$v=19$m=8;t=11;p=1$' + SmallSaltAndHash)]
+    [TestCase('Argon2Parallelism', '$argon2id$v=19$m=136;t=1;p=17$' + SmallSaltAndHash)]
+    [TestCase('Pbkdf2Iterations', '$pbkdf2-sha256$i=10000001;l=32$' + Pbkdf2SaltAndHash)]
+    procedure TryVerify_CostAboveLimitsForStoredHashes_ReturnsOutsideLimits(const StoredHash: string);
 
     [Test]
     [TestCase('Argon2Memory', 'Argon2Memory')]
     [TestCase('Argon2Passes', 'Argon2Passes')]
     [TestCase('Argon2Parallelism', 'Argon2Parallelism')]
+    [TestCase('Argon2Work', 'Argon2Work')]
+    [TestCase('Argon2MinimumMemory', 'Argon2MinimumMemory')]
+    [TestCase('Argon2MinimumPasses', 'Argon2MinimumPasses')]
     [TestCase('BcryptCost', 'BcryptCost')]
     [TestCase('Pbkdf2Iterations', 'Pbkdf2Iterations')]
-    procedure TryVerify_CostExactlyAtOwnLimit_ReturnsMatch(const Cost: string);
+    procedure TryVerify_CostExactlyAtOwnLimit_ReturnsMatch(const Cost: TLimitedCost);
 
     [Test]
     [TestCase('Argon2Memory', 'Argon2Memory')]
     [TestCase('Argon2Passes', 'Argon2Passes')]
     [TestCase('Argon2Parallelism', 'Argon2Parallelism')]
+    [TestCase('Argon2Work', 'Argon2Work')]
+    [TestCase('Argon2MinimumMemory', 'Argon2MinimumMemory')]
+    [TestCase('Argon2MinimumPasses', 'Argon2MinimumPasses')]
     [TestCase('BcryptCost', 'BcryptCost')]
     [TestCase('Pbkdf2Iterations', 'Pbkdf2Iterations')]
-    procedure TryVerify_CostOneAboveOwnLimit_ReturnsExceedsLimits(const Cost: string);
+    procedure TryVerify_CostOneStepOutsideOwnLimit_ReturnsOutsideLimits(const Cost: TLimitedCost);
 
     [Test]
-    procedure Verify_CostAboveOwnLimit_ReturnsFalse;
+    [TestCase('Match', Password)]
+    [TestCase('Mismatch', OtherPassword)]
+    procedure Verify_AnyPassword_AgreesWithTryVerify(const TriedPassword: string);
+
+    [Test]
+    [TestCase('Unsupported', UnknownArgon2Prefix + SmallSaltAndHash)]
+    [TestCase('OutsideLimits', BcryptCost17Prefix + BcryptSaltAndHash)]
+    procedure Verify_RejectedHash_AgreesWithTryVerify(const StoredHash: string);
 
     [Test]
     [TestCase('Argon2id', 'Argon2Memory')]
     [TestCase('Bcrypt', 'BcryptCost')]
     [TestCase('Pbkdf2', 'Pbkdf2Iterations')]
-    procedure HashAndVerify_EachAlgorithm_FreesNoCopyOfThePassword(const Cost: string);
+    procedure HashAndVerify_EachAlgorithm_FreesNoCopyOfThePassword(const Cost: TLimitedCost);
   end;
 
 implementation
@@ -223,7 +258,35 @@ uses
 
 function TPasswordHashTests.SmallParameters: TArgon2Parameters;
 begin
-  Result := TArgon2Parameters.Create(64, 2, 2);
+  Result := TArgon2Parameters.Create(SmallMemoryKiB, SmallPasses, SmallParallelism);
+end;
+
+function TPasswordHashTests.SmallCost: TTestedCost;
+begin
+  Result.Parameters       := SmallParameters;
+  Result.BcryptCost       := LowestBcryptCost;
+  Result.Pbkdf2Iterations := FewIterations;
+end;
+
+function TPasswordHashTests.WithCommas(const Text: string): string;
+begin
+  Result := Text.Replace(TestCaseSeparator, ParameterSeparator);
+end;
+
+function TPasswordHashTests.StoredHashFor(const Cost: TLimitedCost): string;
+begin
+  case Cost of
+    TLimitedCost.Argon2Memory,
+    TLimitedCost.Argon2Passes,
+    TLimitedCost.Argon2Parallelism,
+    TLimitedCost.Argon2Work,
+    TLimitedCost.Argon2MinimumMemory,
+    TLimitedCost.Argon2MinimumPasses : Result := TPasswordHash.HashArgon2id(Password, SmallParameters);
+    TLimitedCost.BcryptCost          : Result := TPasswordHash.HashBcrypt(Password, LowestBcryptCost);
+    TLimitedCost.Pbkdf2Iterations    : Result := TPasswordHash.HashPbkdf2Sha256(Password, FewIterations);
+  else
+    raise ENotSupportedException.CreateFmt('Unsupported cost: %d', [Ord(Cost)]);
+  end;
 end;
 
 function TPasswordHashTests.IsAscii(const Bytes: TBytes): Boolean;
@@ -231,7 +294,8 @@ begin
   Result := True;
   for var Value in Bytes do
   begin
-    if Value >= $80 then
+    const IsHigh = (Value > HighestAscii);
+    if IsHigh then
       Exit(False);
   end;
 end;
@@ -278,7 +342,7 @@ begin
   const StoredHash = TPasswordHash.Hash(Password);
 
   Assert.StartsWith('$argon2id$v=19$m=19456,t=2,p=1$', StoredHash);
-  Assert.AreEqual<NativeInt>(97, Length(StoredHash));
+  Assert.AreEqual<NativeInt>(Argon2StringLength, Length(StoredHash));
 end;
 
 procedure TPasswordHashTests.Hash_SamePasswordTwice_GivesDifferentStrings;
@@ -301,14 +365,14 @@ begin
   Assert.IsFalse(AcceptsWrong, 'wrong password');
 end;
 
-procedure TPasswordHashTests.HashArgon2id_ParametersOutsideLimits_RaisesArgumentError;
+procedure TPasswordHashTests.HashArgon2id_DefaultParameters_RaisesArgumentError;
 begin
-  const TooLittleMemory = TArgon2Parameters.Create(7, 1, 1);
+  const NoParameters = Default(TArgon2Parameters);
 
   Assert.WillRaise(
     procedure
     begin
-      TPasswordHash.HashArgon2id(Password, TooLittleMemory);
+      TPasswordHash.HashArgon2id(Password, NoParameters);
     end,
     ECrypto4DArgumentError);
 end;
@@ -334,7 +398,7 @@ end;
 
 procedure TPasswordHashTests.HashBcrypt_PasswordOf73Bytes_RaisesArgumentError;
 begin
-  const TooLong = StringOfChar('a', 73);
+  const TooLong = StringOfChar('a', LongestBcryptKey + 1);
 
   Assert.WillRaise(
     procedure
@@ -346,8 +410,8 @@ end;
 
 procedure TPasswordHashTests.HashBcrypt_PasswordOf72Bytes_Verifies;
 begin
-  const Longest    = StringOfChar('a', 72);
-  const OneShorter = StringOfChar('a', 71);
+  const Longest    = StringOfChar('a', LongestBcryptKey);
+  const OneShorter = StringOfChar('a', LongestBcryptKey - 1);
   const StoredHash = TPasswordHash.HashBcrypt(Longest, LowestBcryptCost);
 
   const AcceptsRight   = TPasswordHash.Verify(Longest, StoredHash);
@@ -448,8 +512,8 @@ begin
   const SameStart  = First72Characters + 'anything after this is not hashed';
   const OtherStart = 'x' + First72Characters;
 
-  const AcceptsExactly72 = TPasswordHash.Verify(First72Characters, LongBcryptHash);
-  const AcceptsSameStart = TPasswordHash.Verify(SameStart, LongBcryptHash);
+  const AcceptsExactly72  = TPasswordHash.Verify(First72Characters, LongBcryptHash);
+  const AcceptsSameStart  = TPasswordHash.Verify(SameStart, LongBcryptHash);
   const AcceptsOtherStart = TPasswordHash.Verify(OtherStart, LongBcryptHash);
 
   Assert.IsTrue(AcceptsExactly72, 'exactly 72 bytes');
@@ -466,13 +530,28 @@ begin
   Assert.IsFalse(AcceptsWithZero);
 end;
 
-procedure TPasswordHashTests.Verify_MalformedOrUnsupportedHash_ReturnsFalse(const StoredHash: string);
+procedure TPasswordHashTests.TryVerify_MalformedOrUnsupportedHash_ReturnsUnsupported(const StoredHash: string);
 begin
-  const WithCommas = StoredHash.Replace(';', ',');
+  const Limits = TPasswordHashLimits.ForStoredHashes;
 
-  const IsAccepted = TPasswordHash.Verify(SmallArgon2Password, WithCommas);
+  var Outcome: TPasswordVerificationOutcome;
+  const IsMatch = TPasswordHash.TryVerify(SmallArgon2Password, WithCommas(StoredHash), Limits, Outcome);
 
-  Assert.IsFalse(IsAccepted);
+  Assert.IsFalse(IsMatch);
+  Assert.AreEqual<TPasswordVerificationOutcome>(TPasswordVerificationOutcome.Unsupported, Outcome);
+end;
+
+procedure TPasswordHashTests.TryVerify_StoredHashLongerThan4096Characters_ReturnsUnsupported;
+begin
+  const Padding    = StringOfChar('A', TPasswordHash.MaximumStoredHashLength);
+  const StoredHash = SmallArgon2Hash + Padding;
+  const Limits     = TPasswordHashLimits.ForStoredHashes;
+
+  var Outcome: TPasswordVerificationOutcome;
+  const IsMatch = TPasswordHash.TryVerify(SmallArgon2Password, StoredHash, Limits, Outcome);
+
+  Assert.IsFalse(IsMatch);
+  Assert.AreEqual<TPasswordVerificationOutcome>(TPasswordVerificationOutcome.Unsupported, Outcome);
 end;
 
 procedure TPasswordHashTests.Verify_Argon2StringWithOneChangedPart_ReturnsFalse(const OldPart, NewPart: string);
@@ -498,18 +577,14 @@ end;
 
 procedure TPasswordHashTests.NeedsRehash_WeakerOrOtherHash_ReturnsTrue(const StoredHash: string);
 begin
-  const WithCommas = StoredHash.Replace(';', ',');
-
-  const IsWeaker = TPasswordHash.NeedsRehash(WithCommas);
+  const IsWeaker = TPasswordHash.NeedsRehash(WithCommas(StoredHash));
 
   Assert.IsTrue(IsWeaker);
 end;
 
 procedure TPasswordHashTests.NeedsRehash_Argon2idAtLeastAsStrong_ReturnsFalse(const StoredHash: string);
 begin
-  const WithCommas = StoredHash.Replace(';', ',');
-
-  const IsWeaker = TPasswordHash.NeedsRehash(WithCommas);
+  const IsWeaker = TPasswordHash.NeedsRehash(WithCommas(StoredHash));
 
   Assert.IsFalse(IsWeaker);
 end;
@@ -517,7 +592,7 @@ end;
 procedure TPasswordHashTests.NeedsRehash_OwnParameters_ComparesWithThose;
 begin
   const StoredHash = TPasswordHash.HashArgon2id(Password, SmallParameters);
-  const MoreMemory = TArgon2Parameters.Create(128, 2, 2);
+  const MoreMemory = TArgon2Parameters.Create(MoreMemoryKiB, SmallPasses, SmallParallelism);
 
   const IsWeakerThanItself     = TPasswordHash.NeedsRehash(StoredHash, SmallParameters);
   const IsWeakerThanMoreMemory = TPasswordHash.NeedsRehash(StoredHash, MoreMemory);
@@ -526,118 +601,93 @@ begin
   Assert.IsTrue(IsWeakerThanMoreMemory, 'more memory wanted');
 end;
 
-function TPasswordHashTests.StoredHashFor(const Cost: string): string;
-begin
-  const IsArgon2 = Cost.StartsWith(Argon2CostPrefix);
-  const IsBcrypt = (Cost = BcryptCost);
-  if IsArgon2 then
-    Result := TPasswordHash.HashArgon2id(Password, SmallParameters)
-  else if IsBcrypt then
-    Result := TPasswordHash.HashBcrypt(Password, LowestBcryptCost)
-  else
-    Result := TPasswordHash.HashPbkdf2Sha256(Password, FewIterations);
-end;
-
-function TPasswordHashTests.LimitsAround(const Cost: string; const Offset: Integer): TPasswordHashLimits;
-begin
-  Result := TPasswordHashLimits.Standard;
-
-  const Small               = SmallParameters;
-  const IsArgon2Memory      = (Cost = Argon2MemoryCost);
-  const IsArgon2Passes      = (Cost = Argon2PassesCost);
-  const IsArgon2Parallelism = (Cost = Argon2ParallelismCost);
-  const IsBcrypt            = (Cost = BcryptCost);
-  if IsArgon2Memory then
-    Result.MaximumArgon2MemoryKiB := Small.MemoryKiB + Offset
-  else if IsArgon2Passes then
-    Result.MaximumArgon2Passes := Small.Passes + Offset
-  else if IsArgon2Parallelism then
-    Result.MaximumArgon2Parallelism := Small.Parallelism + Offset
-  else if IsBcrypt then
-    Result.MaximumBcryptCost := LowestBcryptCost + Offset
-  else
-    Result.MaximumPbkdf2Iterations := FewIterations + Offset;
-end;
-
 procedure TPasswordHashTests.TryVerify_RightPassword_ReturnsTrueWithMatch;
 begin
   const StoredHash = TPasswordHash.HashArgon2id(Password, SmallParameters);
+  const Limits     = TPasswordHashLimits.ForStoredHashes;
 
-  var Outcome: TPasswordVerification;
-  const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Outcome);
+  var Outcome: TPasswordVerificationOutcome;
+  const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Limits, Outcome);
 
   Assert.IsTrue(IsMatch);
-  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Match, Outcome);
+  Assert.AreEqual<TPasswordVerificationOutcome>(TPasswordVerificationOutcome.Match, Outcome);
 end;
 
 procedure TPasswordHashTests.TryVerify_WrongPassword_ReturnsFalseWithMismatch;
 begin
   const StoredHash = TPasswordHash.HashArgon2id(Password, SmallParameters);
+  const Limits     = TPasswordHashLimits.ForStoredHashes;
 
-  var Outcome: TPasswordVerification;
-  const IsMatch = TPasswordHash.TryVerify(OtherPassword, StoredHash, Outcome);
+  var Outcome: TPasswordVerificationOutcome;
+  const IsMatch = TPasswordHash.TryVerify(OtherPassword, StoredHash, Limits, Outcome);
 
   Assert.IsFalse(IsMatch);
-  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Mismatch, Outcome);
+  Assert.AreEqual<TPasswordVerificationOutcome>(TPasswordVerificationOutcome.Mismatch, Outcome);
 end;
 
-procedure TPasswordHashTests.TryVerify_MalformedHash_ReturnsFalseWithUnsupported;
+procedure TPasswordHashTests.TryVerify_CostAboveLimitsForStoredHashes_ReturnsOutsideLimits(const StoredHash: string);
 begin
-  const Damaged = SmallArgon2Hash.Replace('v=19', 'v=16');
+  const Limits = TPasswordHashLimits.ForStoredHashes;
 
-  var Outcome: TPasswordVerification;
-  const IsMatch = TPasswordHash.TryVerify(SmallArgon2Password, Damaged, Outcome);
-
-  Assert.IsFalse(IsMatch);
-  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Unsupported, Outcome);
-end;
-
-procedure TPasswordHashTests.TryVerify_CostAboveStandardLimits_ReturnsExceedsLimits(const StoredHash: string);
-begin
-  const WithCommas = StoredHash.Replace(';', ',');
-
-  var Outcome: TPasswordVerification;
-  const IsMatch = TPasswordHash.TryVerify(SmallArgon2Password, WithCommas, Outcome);
+  var Outcome: TPasswordVerificationOutcome;
+  const IsMatch = TPasswordHash.TryVerify(SmallArgon2Password, WithCommas(StoredHash), Limits, Outcome);
 
   Assert.IsFalse(IsMatch);
-  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.ExceedsLimits, Outcome);
+  Assert.AreEqual<TPasswordVerificationOutcome>(TPasswordVerificationOutcome.OutsideLimits, Outcome);
 end;
 
-procedure TPasswordHashTests.TryVerify_CostExactlyAtOwnLimit_ReturnsMatch(const Cost: string);
+procedure TPasswordHashTests.TryVerify_CostExactlyAtOwnLimit_ReturnsMatch(const Cost: TLimitedCost);
 begin
   const StoredHash = StoredHashFor(Cost);
-  const Limits     = LimitsAround(Cost, 0);
+  const Base       = TPasswordHashLimits.ForStoredHashes;
+  const Limits     = TLimitsTestSupport.Around(Base, Cost, SmallCost, TLimitsTestSupport.AtLimit);
 
-  var Outcome: TPasswordVerification;
+  var Outcome: TPasswordVerificationOutcome;
   const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Limits, Outcome);
 
   Assert.IsTrue(IsMatch);
-  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Match, Outcome);
+  Assert.AreEqual<TPasswordVerificationOutcome>(TPasswordVerificationOutcome.Match, Outcome);
 end;
 
-procedure TPasswordHashTests.TryVerify_CostOneAboveOwnLimit_ReturnsExceedsLimits(const Cost: string);
+procedure TPasswordHashTests.TryVerify_CostOneStepOutsideOwnLimit_ReturnsOutsideLimits(const Cost: TLimitedCost);
 begin
   const StoredHash = StoredHashFor(Cost);
-  const Limits     = LimitsAround(Cost, -1);
+  const Base       = TPasswordHashLimits.ForStoredHashes;
+  const Limits     = TLimitsTestSupport.Around(Base, Cost, SmallCost, TLimitsTestSupport.OneStepOver);
 
-  var Outcome: TPasswordVerification;
+  var Outcome: TPasswordVerificationOutcome;
   const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Limits, Outcome);
 
   Assert.IsFalse(IsMatch);
-  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.ExceedsLimits, Outcome);
+  Assert.AreEqual<TPasswordVerificationOutcome>(TPasswordVerificationOutcome.OutsideLimits, Outcome);
 end;
 
-procedure TPasswordHashTests.Verify_CostAboveOwnLimit_ReturnsFalse;
+procedure TPasswordHashTests.Verify_AnyPassword_AgreesWithTryVerify(const TriedPassword: string);
 begin
-  const StoredHash = StoredHashFor(BcryptCost);
-  const Limits     = LimitsAround(BcryptCost, -1);
+  const StoredHash = TPasswordHash.HashArgon2id(Password, SmallParameters);
+  const Limits     = TPasswordHashLimits.ForStoredHashes;
 
-  const IsMatch = TPasswordHash.Verify(Password, StoredHash, Limits);
+  var Outcome: TPasswordVerificationOutcome;
+  const Expected = TPasswordHash.TryVerify(TriedPassword, StoredHash, Limits, Outcome);
+  const Actual   = TPasswordHash.Verify(TriedPassword, StoredHash);
 
-  Assert.IsFalse(IsMatch);
+  Assert.AreEqual(Expected, Actual);
 end;
 
-procedure TPasswordHashTests.HashAndVerify_EachAlgorithm_FreesNoCopyOfThePassword(const Cost: string);
+procedure TPasswordHashTests.Verify_RejectedHash_AgreesWithTryVerify(const StoredHash: string);
+begin
+  const WithCommasHash = WithCommas(StoredHash);
+  const Limits         = TPasswordHashLimits.ForStoredHashes;
+
+  var Outcome: TPasswordVerificationOutcome;
+  const Expected = TPasswordHash.TryVerify(SmallArgon2Password, WithCommasHash, Limits, Outcome);
+  const Actual   = TPasswordHash.Verify(SmallArgon2Password, WithCommasHash);
+
+  Assert.IsFalse(Expected);
+  Assert.AreEqual(Expected, Actual);
+end;
+
+procedure TPasswordHashTests.HashAndVerify_EachAlgorithm_FreesNoCopyOfThePassword(const Cost: TLimitedCost);
 begin
   const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
   var StoredHash: string;

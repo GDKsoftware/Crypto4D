@@ -21,14 +21,29 @@ type
       RfcPasses        = 3;
       RfcParallelism   = 4;
       RfcOutputSize    = 32;
+      RfcPasswordSize  = 32;
+      RfcSaltSize      = 16;
+      RfcSecretSize    = 8;
+      RfcDataSize      = 12;
+      RfcPasswordByte  = 1;
+      RfcSaltByte      = 2;
+      RfcSecretByte    = 3;
+      RfcDataByte      = 4;
       HexDigitsPerByte = 2;
       ScannedPassword  = 'a password that only this test uses';
       LongOutputSize   = 128;
       ChainedPartSize  = 32;
+      OutputSize       = 32;
+      PasswordSize     = 10;
+      SaltSize         = 16;
+      PasswordByte     = 1;
+      SaltByte         = 2;
+      OtherSaltByte    = 3;
+      UnknownVariant   = 3;
 
-    function Filled(const Value: Byte; const Count: Integer): TBytes;
     function VariantOf(const Name: string): TArgon2Variant;
     function SmallestParameters: TArgon2Parameters;
+    function DeriveSmallest(const Salt: TBytes; const Size: Integer): TBytes;
 
   public
     [Test]
@@ -49,12 +64,12 @@ type
     [Test]
     [TestCase('Empty', '0')]
     [TestCase('OneByteShort', '7')]
-    procedure Derive_SaltShorterThan8Bytes_RaisesArgumentError(const SaltSize: Integer);
+    procedure Derive_SaltShorterThan8Bytes_RaisesArgumentError(const ShortSaltSize: Integer);
 
     [Test]
     [TestCase('Zero', '0')]
     [TestCase('OneByteShort', '3')]
-    procedure Derive_OutputShorterThan4Bytes_RaisesArgumentError(const OutputSize: Integer);
+    procedure Derive_OutputShorterThan4Bytes_RaisesArgumentError(const ShortOutputSize: Integer);
 
     [Test]
     [TestCase('NoPasses', '8,0,1')]
@@ -64,7 +79,7 @@ type
     [TestCase('TooLittleMemory', '7,1,1')]
     [TestCase('TooLittleMemoryForTwoLanes', '15,1,2')]
     [TestCase('NegativeMemory', '-8,1,1')]
-    procedure Derive_ParametersOutsideLimits_RaisesArgumentError(const MemoryKiB, Passes, Parallelism: Integer);
+    procedure CreateParameters_OutsideLimits_RaisesArgumentError(const MemoryKiB, Passes, Parallelism: Integer);
 
     [Test]
     [TestCase('Smallest', '8,1,1,True')]
@@ -72,7 +87,11 @@ type
     [TestCase('Recommended', '19456,2,1,True')]
     [TestCase('TooLittleMemory', '7,1,1,False')]
     [TestCase('NoPasses', '8,0,1,False')]
-    procedure IsValid_PerParameters_ReturnsExpected(const MemoryKiB, Passes, Parallelism: Integer; const Expected: Boolean);
+    procedure TryCreateParameters_PerParameters_ReturnsExpected(const MemoryKiB, Passes, Parallelism: Integer;
+                                                                const Expected: Boolean);
+
+    [Test]
+    procedure Derive_DefaultParameters_RaisesArgumentError;
 
     [Test]
     procedure Recommended_Always_Is19MiBTwoPassesOneLane;
@@ -94,15 +113,6 @@ uses
   Crypto4D.TestSupport,
   Crypto4D.FreedMemoryScanner;
 
-function TArgon2Tests.Filled(const Value: Byte; const Count: Integer): TBytes;
-begin
-  SetLength(Result, Count);
-  for var Index := 0 to Count - 1 do
-  begin
-    Result[Index] := Value;
-  end;
-end;
-
 function TArgon2Tests.VariantOf(const Name: string): TArgon2Variant;
 begin
   if Name = 'argon2d' then
@@ -117,16 +127,24 @@ end;
 
 function TArgon2Tests.SmallestParameters: TArgon2Parameters;
 begin
-  Result := TArgon2Parameters.Create(TArgon2Parameters.MinimumMemoryPerLane, 1, 1);
+  Result := TArgon2Parameters.Create(TArgon2Parameters.MinimumMemoryPerLane,
+                                     TArgon2Parameters.MinimumPasses,
+                                     TArgon2Parameters.MinimumParallelism);
+end;
+
+function TArgon2Tests.DeriveSmallest(const Salt: TBytes; const Size: Integer): TBytes;
+begin
+  const Password = TTestSupport.Filled(PasswordByte, PasswordSize);
+  Result := TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, SmallestParameters, Size);
 end;
 
 procedure TArgon2Tests.Derive_Rfc9106TestVector_MatchesTag(const VariantName, ExpectedTag: string);
 begin
   const Variant        = VariantOf(VariantName);
-  const Password       = Filled(1, 32);
-  const Salt           = Filled(2, 16);
-  const Secret         = Filled(3, 8);
-  const AssociatedData = Filled(4, 12);
+  const Password       = TTestSupport.Filled(RfcPasswordByte, RfcPasswordSize);
+  const Salt           = TTestSupport.Filled(RfcSaltByte, RfcSaltSize);
+  const Secret         = TTestSupport.Filled(RfcSecretByte, RfcSecretSize);
+  const AssociatedData = TTestSupport.Filled(RfcDataByte, RfcDataSize);
   const Parameters     = TArgon2Parameters.Create(RfcMemoryKiB, RfcPasses, RfcParallelism);
 
   const Actual = TArgon2.Derive(Variant, Password, Salt, Parameters, RfcOutputSize, Secret, AssociatedData);
@@ -169,59 +187,82 @@ end;
 
 procedure TArgon2Tests.Derive_SameInputTwice_GivesTheSameOutput;
 begin
-  const First  = TArgon2.Derive(TArgon2Variant.Argon2id, Filled(1, 10), Filled(2, 16), SmallestParameters, 32);
-  const Second = TArgon2.Derive(TArgon2Variant.Argon2id, Filled(1, 10), Filled(2, 16), SmallestParameters, 32);
+  const Salt = TTestSupport.Filled(SaltByte, SaltSize);
+
+  const First  = DeriveSmallest(Salt, OutputSize);
+  const Second = DeriveSmallest(Salt, OutputSize);
 
   Assert.AreEqual(TTestSupport.BytesToHex(First), TTestSupport.BytesToHex(Second));
 end;
 
 procedure TArgon2Tests.Derive_OtherSalt_GivesAnotherOutput;
 begin
-  const First  = TArgon2.Derive(TArgon2Variant.Argon2id, Filled(1, 10), Filled(2, 16), SmallestParameters, 32);
-  const Second = TArgon2.Derive(TArgon2Variant.Argon2id, Filled(1, 10), Filled(3, 16), SmallestParameters, 32);
+  const Salt      = TTestSupport.Filled(SaltByte, SaltSize);
+  const OtherSalt = TTestSupport.Filled(OtherSaltByte, SaltSize);
+
+  const First  = DeriveSmallest(Salt, OutputSize);
+  const Second = DeriveSmallest(OtherSalt, OutputSize);
 
   Assert.AreNotEqual(TTestSupport.BytesToHex(First), TTestSupport.BytesToHex(Second));
 end;
 
-procedure TArgon2Tests.Derive_SaltShorterThan8Bytes_RaisesArgumentError(const SaltSize: Integer);
+procedure TArgon2Tests.Derive_SaltShorterThan8Bytes_RaisesArgumentError(const ShortSaltSize: Integer);
 begin
-  Assert.WillRaise(
-    procedure
-    begin
-      TArgon2.Derive(TArgon2Variant.Argon2id, Filled(1, 10), Filled(2, SaltSize), SmallestParameters, 32);
-    end,
-    ECrypto4DArgumentError);
-end;
-
-procedure TArgon2Tests.Derive_OutputShorterThan4Bytes_RaisesArgumentError(const OutputSize: Integer);
-begin
-  Assert.WillRaise(
-    procedure
-    begin
-      TArgon2.Derive(TArgon2Variant.Argon2id, Filled(1, 10), Filled(2, 16), SmallestParameters, OutputSize);
-    end,
-    ECrypto4DArgumentError);
-end;
-
-procedure TArgon2Tests.Derive_ParametersOutsideLimits_RaisesArgumentError(const MemoryKiB, Passes, Parallelism: Integer);
-begin
-  const Parameters = TArgon2Parameters.Create(MemoryKiB, Passes, Parallelism);
+  const ShortSalt = TTestSupport.Filled(SaltByte, ShortSaltSize);
 
   Assert.WillRaise(
     procedure
     begin
-      TArgon2.Derive(TArgon2Variant.Argon2id, Filled(1, 10), Filled(2, 16), Parameters, 32);
+      DeriveSmallest(ShortSalt, OutputSize);
     end,
     ECrypto4DArgumentError);
 end;
 
-procedure TArgon2Tests.IsValid_PerParameters_ReturnsExpected(const MemoryKiB, Passes, Parallelism: Integer; const Expected: Boolean);
+procedure TArgon2Tests.Derive_OutputShorterThan4Bytes_RaisesArgumentError(const ShortOutputSize: Integer);
 begin
-  const Parameters = TArgon2Parameters.Create(MemoryKiB, Passes, Parallelism);
+  const Salt = TTestSupport.Filled(SaltByte, SaltSize);
 
-  const Actual = Parameters.IsValid;
+  Assert.WillRaise(
+    procedure
+    begin
+      DeriveSmallest(Salt, ShortOutputSize);
+    end,
+    ECrypto4DArgumentError);
+end;
+
+procedure TArgon2Tests.CreateParameters_OutsideLimits_RaisesArgumentError(const MemoryKiB, Passes,
+                                                                          Parallelism: Integer);
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      TArgon2Parameters.Create(MemoryKiB, Passes, Parallelism);
+    end,
+    ECrypto4DArgumentError);
+end;
+
+procedure TArgon2Tests.TryCreateParameters_PerParameters_ReturnsExpected(const MemoryKiB, Passes, Parallelism: Integer;
+                                                                         const Expected: Boolean);
+begin
+  var Parameters: TArgon2Parameters;
+  const Actual = TArgon2Parameters.TryCreate(MemoryKiB, Passes, Parallelism, Parameters);
 
   Assert.AreEqual(Expected, Actual);
+  Assert.AreEqual(Expected, Parameters.IsValid);
+end;
+
+procedure TArgon2Tests.Derive_DefaultParameters_RaisesArgumentError;
+begin
+  const Password     = TTestSupport.Filled(PasswordByte, PasswordSize);
+  const Salt         = TTestSupport.Filled(SaltByte, SaltSize);
+  const NoParameters = Default(TArgon2Parameters);
+
+  Assert.WillRaise(
+    procedure
+    begin
+      TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, NoParameters, OutputSize);
+    end,
+    ECrypto4DArgumentError);
 end;
 
 procedure TArgon2Tests.Recommended_Always_Is19MiBTwoPassesOneLane;
@@ -235,12 +276,14 @@ end;
 
 procedure TArgon2Tests.Derive_UnknownVariant_RaisesArgumentError;
 begin
-  const UnknownVariant = TArgon2Variant(3);
+  const Variant  = TArgon2Variant(UnknownVariant);
+  const Password = TTestSupport.Filled(PasswordByte, PasswordSize);
+  const Salt     = TTestSupport.Filled(SaltByte, SaltSize);
 
   Assert.WillRaise(
     procedure
     begin
-      TArgon2.Derive(UnknownVariant, Filled(1, 10), Filled(2, 16), SmallestParameters, 32);
+      TArgon2.Derive(Variant, Password, Salt, SmallestParameters, OutputSize);
     end,
     ECrypto4DArgumentError);
 end;
@@ -248,24 +291,24 @@ end;
 procedure TArgon2Tests.Derive_AnyPassword_FreesNoCopyOfThePassword;
 begin
   const Password   = TEncoding.UTF8.GetBytes(ScannedPassword);
-  const Salt       = Filled(2, 16);
+  const Salt       = TTestSupport.Filled(SaltByte, SaltSize);
   const Parameters = SmallestParameters;
   var Derived: TBytes;
 
   const Leaks = TFreedMemoryScanner.CountFreedBlocksHolding(Password,
     procedure
     begin
-      Derived := TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, Parameters, 32);
+      Derived := TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, Parameters, OutputSize);
     end);
 
   Assert.AreEqual(0, Leaks);
-  Assert.AreEqual<NativeInt>(32, Length(Derived));
+  Assert.AreEqual<NativeInt>(OutputSize, Length(Derived));
 end;
 
 procedure TArgon2Tests.Derive_OutputLongerThanOneDigest_FreesNoChainValue;
 begin
   const Password   = TEncoding.UTF8.GetBytes(ScannedPassword);
-  const Salt       = Filled(2, 16);
+  const Salt       = TTestSupport.Filled(SaltByte, SaltSize);
   const Parameters = SmallestParameters;
   const Expected   = TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, Parameters, LongOutputSize);
   const FirstLink  = Copy(Expected, 0, ChainedPartSize);

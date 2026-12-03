@@ -7,7 +7,7 @@ uses
   Crypto4D.Argon2.Variant,
   Crypto4D.Argon2.Parameters,
   Crypto4D.PasswordHash.Limits,
-  Crypto4D.PasswordHash.Verification;
+  Crypto4D.PasswordHash.VerificationOutcome;
 
 type
   /// <summary>
@@ -16,28 +16,39 @@ type
   /// </summary>
   TArgon2PasswordHash = class
   private
+    type
+      TArgon2Hash = record
+        Variant: TArgon2Variant;
+        Parameters: TArgon2Parameters;
+        Salt: TBytes;
+        Expected: TBytes;
+      end;
+
     const
       Identifiers: array [TArgon2Variant] of string = ('argon2d', 'argon2i', 'argon2id');
       Version           = 'v=19';
       HashFormat        = '$%s$%s$m=%d,t=%d,p=%d$%s$%s';
       FieldCount        = 6;
+      VersionField      = 2;
+      ParametersField   = 3;
+      SaltField         = 4;
+      HashField         = 5;
       ParameterCount    = 3;
       MemoryPrefix      = 'm=';
       PassesPrefix      = 't=';
       ParallelismPrefix = 'p=';
 
-    class function TryParse(const Fields: TArray<string>;
-                            out Variant: TArgon2Variant;
-                            out Parameters: TArgon2Parameters;
-                            out Salt, Expected: TBytes): Boolean; static;
+    class function TryParse(const Fields: TArray<string>; out Hash: TArgon2Hash): Boolean; static;
     class function TryParseVariant(const Identifier: string; out Variant: TArgon2Variant): Boolean; static;
     class function TryParseParameters(const Text: string; out Parameters: TArgon2Parameters): Boolean; static;
     class function Compare(const Password: string;
-                           const Variant: TArgon2Variant;
-                           const Parameters: TArgon2Parameters;
-                           const Salt, Expected: TBytes): TPasswordVerification; static;
+                           const Hash: TArgon2Hash): TPasswordVerificationOutcome; static;
 
   public
+    const
+      SaltSize = 16;
+      HashSize = 32;
+
     /// <summary>
     ///   Hashes a password with Argon2id under a fresh random salt.
     /// </summary>
@@ -53,10 +64,11 @@ type
     /// </summary>
     class function Verify(const Password: string;
                           const Fields: TArray<string>;
-                          const Limits: TPasswordHashLimits): TPasswordVerification; static;
+                          const Limits: TPasswordHashLimits): TPasswordVerificationOutcome; static;
 
     /// <summary>
-    ///   True when the fields are not an Argon2id version 19 hash, or use less memory or fewer passes than Wanted.
+    ///   True when the fields are not a well formed Argon2id version 19 hash, or use less memory or fewer
+    ///   passes than Wanted.
     /// </summary>
     class function NeedsRehash(const Fields: TArray<string>; const Wanted: TArgon2Parameters): Boolean; static;
   end;
@@ -67,16 +79,17 @@ uses
   Crypto4D.Bytes,
   Crypto4D.Random,
   Crypto4D.Argon2,
-  Crypto4D.PasswordHash.Fields;
+  Crypto4D.PasswordHash.Fields,
+  Crypto4D.PasswordHash.Encoding;
 
 class function TArgon2PasswordHash.Hash(const Password: string; const Parameters: TArgon2Parameters): string;
 begin
   const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
   try
-    const Salt     = TCryptoRandom.Bytes(TPasswordHashFields.SaltSize);
-    const Derived  = TArgon2.Derive(TArgon2Variant.Argon2id, PasswordBytes, Salt, Parameters, TPasswordHashFields.HashSize);
-    const SaltText = TPasswordHashFields.Encode(Salt);
-    const HashText = TPasswordHashFields.Encode(Derived);
+    const Salt     = TCryptoRandom.Bytes(SaltSize);
+    const Derived  = TArgon2.Derive(TArgon2Variant.Argon2id, PasswordBytes, Salt, Parameters, HashSize);
+    const SaltText = TPasswordHashEncoding.Encode(Salt);
+    const HashText = TPasswordHashEncoding.Encode(Derived);
 
     Result := Format(HashFormat,
                      [Identifiers[TArgon2Variant.Argon2id],
@@ -99,61 +112,44 @@ end;
 
 class function TArgon2PasswordHash.Verify(const Password: string;
                                           const Fields: TArray<string>;
-                                          const Limits: TPasswordHashLimits): TPasswordVerification;
+                                          const Limits: TPasswordHashLimits): TPasswordVerificationOutcome;
 begin
-  var Variant: TArgon2Variant;
-  var Parameters: TArgon2Parameters;
-  var Salt: TBytes;
-  var Expected: TBytes;
-  const IsWellFormed = TryParse(Fields, Variant, Parameters, Salt, Expected);
+  var Hash: TArgon2Hash;
+  const IsWellFormed = TryParse(Fields, Hash);
   if not IsWellFormed then
-    Exit(TPasswordVerification.Unsupported);
+    Exit(TPasswordVerificationOutcome.Unsupported);
 
-  const IsWithinLimits = Limits.AllowsArgon2(Parameters);
+  const IsWithinLimits = Limits.AllowsArgon2(Hash.Parameters);
   if not IsWithinLimits then
-    Exit(TPasswordVerification.ExceedsLimits);
+    Exit(TPasswordVerificationOutcome.OutsideLimits);
 
-  Result := Compare(Password, Variant, Parameters, Salt, Expected);
+  Result := Compare(Password, Hash);
 end;
 
 class function TArgon2PasswordHash.NeedsRehash(const Fields: TArray<string>; const Wanted: TArgon2Parameters): Boolean;
 begin
-  const IsArgon2id19 = ((Length(Fields) = FieldCount) and
-                        Fields[0].IsEmpty and
-                        (Fields[1] = Identifiers[TArgon2Variant.Argon2id]) and
-                        (Fields[2] = Version));
-  if not IsArgon2id19 then
+  var Hash: TArgon2Hash;
+  const IsWellFormed = TryParse(Fields, Hash);
+  if not IsWellFormed then
     Exit(True);
 
-  var Parameters: TArgon2Parameters;
-  if not TryParseParameters(Fields[3], Parameters) then
-    Exit(True);
-
-  Result := (Parameters.MemoryKiB < Wanted.MemoryKiB) or (Parameters.Passes < Wanted.Passes);
+  const IsArgon2id = (Hash.Variant = TArgon2Variant.Argon2id);
+  const IsAsStrong = ((Hash.Parameters.MemoryKiB >= Wanted.MemoryKiB) and
+                      (Hash.Parameters.Passes >= Wanted.Passes));
+  Result := not (IsArgon2id and IsAsStrong);
 end;
 
-class function TArgon2PasswordHash.TryParse(const Fields: TArray<string>;
-                                            out Variant: TArgon2Variant;
-                                            out Parameters: TArgon2Parameters;
-                                            out Salt, Expected: TBytes): Boolean;
+class function TArgon2PasswordHash.TryParse(const Fields: TArray<string>; out Hash: TArgon2Hash): Boolean;
 begin
-  Variant    := TArgon2Variant.Argon2id;
-  Parameters := Default(TArgon2Parameters);
-  Salt       := nil;
-  Expected   := nil;
+  Hash := Default(TArgon2Hash);
 
-  const HasAllFields = ((Length(Fields) = FieldCount) and (Fields[2] = Version));
+  const HasAllFields = ((Length(Fields) = FieldCount) and (Fields[VersionField] = Version));
   if not HasAllFields then
     Exit(False);
 
-  const IsWellFormed = (TryParseVariant(Fields[1], Variant) and
-                        TryParseParameters(Fields[3], Parameters) and
-                        TPasswordHashFields.TryDecodeSaltAndHash(Fields[4], Fields[5], Salt, Expected));
-  if not IsWellFormed then
-    Exit(False);
-
-  const HasSaltSize = (Length(Salt) >= TArgon2.MinimumSaltSize);
-  Result := Parameters.IsValid and HasSaltSize;
+  Result := TryParseVariant(Fields[TPasswordHashFields.IdentifierField], Hash.Variant) and
+            TryParseParameters(Fields[ParametersField], Hash.Parameters) and
+            TPasswordHashEncoding.TryDecodeSaltAndHash(Fields[SaltField], Fields[HashField], Hash.Salt, Hash.Expected);
 end;
 
 class function TArgon2PasswordHash.TryParseVariant(const Identifier: string; out Variant: TArgon2Variant): Boolean;
@@ -181,25 +177,36 @@ begin
   if not HasThreeParts then
     Exit(False);
 
-  Result := TPasswordHashFields.TryParsePrefixedNumber(Parts[0], MemoryPrefix, Parameters.MemoryKiB) and
-            TPasswordHashFields.TryParsePrefixedNumber(Parts[1], PassesPrefix, Parameters.Passes) and
-            TPasswordHashFields.TryParsePrefixedNumber(Parts[2], ParallelismPrefix, Parameters.Parallelism);
+  var MemoryKiB: Integer;
+  var Passes: Integer;
+  var Parallelism: Integer;
+  const IsWellFormed = (TPasswordHashFields.TryParsePrefixedNumber(Parts[0], MemoryPrefix, MemoryKiB) and
+                        TPasswordHashFields.TryParsePrefixedNumber(Parts[1], PassesPrefix, Passes) and
+                        TPasswordHashFields.TryParsePrefixedNumber(Parts[2], ParallelismPrefix, Parallelism));
+  if not IsWellFormed then
+    Exit(False);
+
+  Result := TArgon2Parameters.TryCreate(MemoryKiB, Passes, Parallelism, Parameters);
 end;
 
 class function TArgon2PasswordHash.Compare(const Password: string;
-                                           const Variant: TArgon2Variant;
-                                           const Parameters: TArgon2Parameters;
-                                           const Salt, Expected: TBytes): TPasswordVerification;
+                                           const Hash: TArgon2Hash): TPasswordVerificationOutcome;
 begin
-  const ExpectedSize  = Length(Expected);
-  const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
-  try
-    const Actual  = TArgon2.Derive(Variant, PasswordBytes, Salt, Parameters, Integer(ExpectedSize));
-    const IsMatch = TByteArrays.AreEqual(Expected, Actual);
-    Result := TPasswordVerification.FromComparison(IsMatch);
-  finally
-    TByteArrays.Wipe(PasswordBytes);
-  end;
+  const Variant    = Hash.Variant;
+  const Parameters = Hash.Parameters;
+  const Salt       = Hash.Salt;
+  const OutputSize = Integer(Length(Hash.Expected));
+
+  Result := TPasswordVerificationOutcome.Compare(Password,
+                                                 Hash.Expected,
+                                                 function(const PasswordBytes: TBytes): TBytes
+                                                 begin
+                                                   Result := TArgon2.Derive(Variant,
+                                                                            PasswordBytes,
+                                                                            Salt,
+                                                                            Parameters,
+                                                                            OutputSize);
+                                                 end);
 end;
 
 end.

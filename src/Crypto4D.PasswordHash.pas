@@ -6,8 +6,10 @@ uses
   System.SysUtils,
   Crypto4D.Argon2.Parameters,
   Crypto4D.PasswordHash.Limits,
-  Crypto4D.PasswordHash.Verification,
+  Crypto4D.PasswordHash.VerificationOutcome,
   Crypto4D.PasswordHash.Fields,
+  Crypto4D.PasswordHash.Encoding,
+  Crypto4D.PasswordHash.Argon2,
   Crypto4D.PasswordHash.Bcrypt,
   Crypto4D.PasswordHash.Pbkdf2;
 
@@ -20,14 +22,16 @@ type
   /// </summary>
   TPasswordHash = class
   private
-    class function VerificationOf(const Password, StoredHash: string; const Limits: TPasswordHashLimits): TPasswordVerification; static;
+    class function OutcomeOf(const Password, StoredHash: string;
+                             const Limits: TPasswordHashLimits): TPasswordVerificationOutcome; static;
 
   public
     const
-      SaltSize                  = TPasswordHashFields.SaltSize;
-      HashSize                  = TPasswordHashFields.HashSize;
-      MinimumVerifiedHashSize   = TPasswordHashFields.MinimumVerifiedHashSize;
-      MaximumVerifiedHashSize   = TPasswordHashFields.MaximumVerifiedHashSize;
+      SaltSize                  = TArgon2PasswordHash.SaltSize;
+      HashSize                  = TArgon2PasswordHash.HashSize;
+      MinimumVerifiedHashSize   = TPasswordHashEncoding.MinimumVerifiedHashSize;
+      MaximumVerifiedHashSize   = TPasswordHashEncoding.MaximumVerifiedHashSize;
+      MaximumStoredHashLength   = TPasswordHashFields.MaximumStoredHashLength;
       DefaultBcryptCost         = TBcryptPasswordHash.DefaultCost;
       DefaultPbkdf2Iterations   = TPbkdf2PasswordHash.DefaultIterations;
       MaximumBcryptPasswordSize = TBcryptPasswordHash.MaximumPasswordSize;
@@ -38,13 +42,16 @@ type
     /// </summary>
     /// <returns>A string such as "$argon2id$v=19$m=19456,t=2,p=1$salt$hash".</returns>
     /// <exception cref="ECrypto4DRandomError">The operating system could not deliver a salt.</exception>
+    /// <exception cref="EOutOfMemory">The operating system could not deliver the memory of Argon2.</exception>
     class function Hash(const Password: string): string; static;
 
     /// <summary>
     ///   Hashes a password with Argon2id and parameters of your choice, under a fresh random salt.
     /// </summary>
-    /// <exception cref="ECrypto4DArgumentError">The parameters are outside the limits of RFC 9106.</exception>
+    /// <exception cref="ECrypto4DArgumentError">Parameters is Default(TArgon2Parameters), or the memory it
+    ///   asks for does not fit in the address space of the program.</exception>
     /// <exception cref="ECrypto4DRandomError">The operating system could not deliver a salt.</exception>
+    /// <exception cref="EOutOfMemory">The operating system could not deliver the memory of Argon2.</exception>
     class function HashArgon2id(const Password: string; const Parameters: TArgon2Parameters): string; static;
 
     /// <summary>
@@ -66,66 +73,55 @@ type
     /// <returns>A string such as "$pbkdf2-sha256$i=600000,l=32$salt$hash".</returns>
     /// <exception cref="ECrypto4DArgumentError">Iterations is smaller than 1.</exception>
     /// <exception cref="ECrypto4DRandomError">The operating system could not deliver a salt.</exception>
-    class function HashPbkdf2Sha256(const Password: string; const Iterations: Integer = DefaultPbkdf2Iterations): string; static;
+    class function HashPbkdf2Sha256(const Password: string;
+                                    const Iterations: Integer = DefaultPbkdf2Iterations): string; static;
 
     /// <summary>
-    ///   Checks a password against a stored hash, within TPasswordHashLimits.Standard. Understands the strings
-    ///   of Hash, HashArgon2id, HashBcrypt and HashPbkdf2Sha256, Argon2i and Argon2d strings, and bcrypt strings
-    ///   that start with "$2a$" or "$2y$". The computed hash and the stored one are compared without stopping at
-    ///   the first difference.
+    ///   Checks a password against a stored hash, within TPasswordHashLimits.ForStoredHashes. Understands the
+    ///   strings of Hash, HashArgon2id, HashBcrypt and HashPbkdf2Sha256, Argon2i and Argon2d strings, and bcrypt
+    ///   strings that start with "$2a$" or "$2y$". The computed hash and the stored one are compared without
+    ///   stopping at the first difference.
     /// </summary>
     /// <returns>True when the password matches. False when it does not, and when StoredHash is not a hash this
-    ///   class understands, has parameters outside the limits of its algorithm or above the standard limits, or
-    ///   holds a hash shorter than 16 bytes or longer than 1024 bytes. For bcrypt, a password of more than
-    ///   72 bytes is cut off at 72 bytes, as bcrypt itself does, and a password with the character #0 never
+    ///   class understands, is longer than 4096 characters, has parameters outside the limits of its algorithm
+    ///   or outside the limits for stored hashes, or holds a salt shorter than 8 bytes or a hash shorter than
+    ///   16 or longer than 1024 bytes. A PBKDF2 hash must be 32 bytes. For bcrypt, a password of more than 72
+    ///   bytes is cut off at 72 bytes, as bcrypt itself does, and a password with the character #0 never
     ///   matches.</returns>
-    /// <exception cref="EOutOfMemory">The memory that an Argon2 hash asks for could not be allocated.</exception>
-    class function Verify(const Password, StoredHash: string): Boolean; overload; static;
+    /// <exception cref="EOutOfMemory">The operating system could not deliver the memory that an Argon2 hash
+    ///   asks for.</exception>
+    class function Verify(const Password, StoredHash: string): Boolean; static;
 
     /// <summary>
-    ///   Checks a password against a stored hash, within limits of your choice. A hash whose cost is above
-    ///   Limits gives False without being computed.
+    ///   Checks a password against a stored hash, within limits of your choice, and tells why it does not
+    ///   match. A hash whose cost is outside Limits gives OutsideLimits without being computed.
     /// </summary>
-    /// <exception cref="EOutOfMemory">The memory that an Argon2 hash asks for could not be allocated.</exception>
-    class function Verify(const Password, StoredHash: string; const Limits: TPasswordHashLimits): Boolean; overload; static;
-
-    /// <summary>
-    ///   Checks a password against a stored hash, within TPasswordHashLimits.Standard, and tells why it does
-    ///   not match.
-    /// </summary>
-    /// <param name="Outcome">Match, Mismatch, Unsupported or ExceedsLimits.</param>
+    /// <param name="Limits">TPasswordHashLimits.ForStoredHashes, or limits of your own.</param>
+    /// <param name="Outcome">Match, Mismatch, Unsupported or OutsideLimits.</param>
     /// <returns>True when Outcome is Match.</returns>
-    /// <exception cref="EOutOfMemory">The memory that an Argon2 hash asks for could not be allocated.</exception>
-    class function TryVerify(const Password, StoredHash: string; out Outcome: TPasswordVerification): Boolean; overload; static;
-
-    /// <summary>
-    ///   Checks a password against a stored hash, within limits of your choice, and tells why it does not match.
-    /// </summary>
-    /// <param name="Outcome">Match, Mismatch, Unsupported or ExceedsLimits.</param>
-    /// <returns>True when Outcome is Match.</returns>
-    /// <exception cref="EOutOfMemory">The memory that an Argon2 hash asks for could not be allocated.</exception>
+    /// <exception cref="ECrypto4DArgumentError">Limits allow Argon2 memory that does not fit in the address
+    ///   space of the program, and the stored hash asks for it.</exception>
+    /// <exception cref="EOutOfMemory">The operating system could not deliver the memory that an Argon2 hash
+    ///   asks for.</exception>
     class function TryVerify(const Password, StoredHash: string;
                              const Limits: TPasswordHashLimits;
-                             out Outcome: TPasswordVerification): Boolean; overload; static;
+                             out Outcome: TPasswordVerificationOutcome): Boolean; static;
 
     /// <summary>
-    ///   True when a stored hash is weaker than what Hash makes now: it is not Argon2id version 19, or it uses
-    ///   less memory or fewer passes than TArgon2Parameters.Recommended. After a successful Verify, hash the
-    ///   password again with Hash and store the new string.
+    ///   True when a stored hash is weaker than what Hash makes: it is not a well formed Argon2id version 19
+    ///   hash, or it uses less memory or fewer passes than TArgon2Parameters.Recommended. After a successful
+    ///   Verify, hash the password again with Hash and store the new string.
     /// </summary>
     class function NeedsRehash(const StoredHash: string): Boolean; overload; static;
 
     /// <summary>
-    ///   True when a stored hash is weaker than the Argon2id parameters you hash with now: it is not Argon2id
-    ///   version 19, or it uses less memory or fewer passes than Wanted.
+    ///   True when a stored hash is weaker than the Argon2id parameters you hash with: it is not a well formed
+    ///   Argon2id version 19 hash, or it uses less memory or fewer passes than Wanted.
     /// </summary>
     class function NeedsRehash(const StoredHash: string; const Wanted: TArgon2Parameters): Boolean; overload; static;
   end;
 
 implementation
-
-uses
-  Crypto4D.PasswordHash.Argon2;
 
 class function TPasswordHash.Hash(const Password: string): string;
 begin
@@ -150,37 +146,27 @@ end;
 
 class function TPasswordHash.Verify(const Password, StoredHash: string): Boolean;
 begin
-  const Standard = TPasswordHashLimits.Standard;
-  Result := Verify(Password, StoredHash, Standard);
-end;
-
-class function TPasswordHash.Verify(const Password, StoredHash: string; const Limits: TPasswordHashLimits): Boolean;
-begin
-  var Outcome: TPasswordVerification;
+  const Limits = TPasswordHashLimits.ForStoredHashes;
+  var Outcome: TPasswordVerificationOutcome;
   Result := TryVerify(Password, StoredHash, Limits, Outcome);
-end;
-
-class function TPasswordHash.TryVerify(const Password, StoredHash: string; out Outcome: TPasswordVerification): Boolean;
-begin
-  const Standard = TPasswordHashLimits.Standard;
-  Result := TryVerify(Password, StoredHash, Standard, Outcome);
 end;
 
 class function TPasswordHash.TryVerify(const Password, StoredHash: string;
                                        const Limits: TPasswordHashLimits;
-                                       out Outcome: TPasswordVerification): Boolean;
+                                       out Outcome: TPasswordVerificationOutcome): Boolean;
 begin
-  Outcome := VerificationOf(Password, StoredHash, Limits);
-  Result  := (Outcome = TPasswordVerification.Match);
+  Outcome := OutcomeOf(Password, StoredHash, Limits);
+  Result  := (Outcome = TPasswordVerificationOutcome.Match);
 end;
 
-class function TPasswordHash.VerificationOf(const Password, StoredHash: string; const Limits: TPasswordHashLimits): TPasswordVerification;
+class function TPasswordHash.OutcomeOf(const Password, StoredHash: string;
+                                       const Limits: TPasswordHashLimits): TPasswordVerificationOutcome;
 begin
   var Fields: TArray<string>;
   if not TPasswordHashFields.TrySplit(StoredHash, Fields) then
-    Exit(TPasswordVerification.Unsupported);
+    Exit(TPasswordVerificationOutcome.Unsupported);
 
-  const Identifier = Fields[1];
+  const Identifier = Fields[TPasswordHashFields.IdentifierField];
   if TArgon2PasswordHash.IsIdentifier(Identifier) then
     Result := TArgon2PasswordHash.Verify(Password, Fields, Limits)
   else if TPbkdf2PasswordHash.IsIdentifier(Identifier) then
@@ -188,7 +174,7 @@ begin
   else if TBcryptPasswordHash.IsIdentifier(Identifier) then
     Result := TBcryptPasswordHash.Verify(Password, Fields, Limits)
   else
-    Result := TPasswordVerification.Unsupported;
+    Result := TPasswordVerificationOutcome.Unsupported;
 end;
 
 class function TPasswordHash.NeedsRehash(const StoredHash: string): Boolean;
@@ -199,7 +185,10 @@ end;
 
 class function TPasswordHash.NeedsRehash(const StoredHash: string; const Wanted: TArgon2Parameters): Boolean;
 begin
-  const Fields = StoredHash.Split([TPasswordHashFields.FieldSeparator]);
+  var Fields: TArray<string>;
+  if not TPasswordHashFields.TrySplit(StoredHash, Fields) then
+    Exit(True);
+
   Result := TArgon2PasswordHash.NeedsRehash(Fields, Wanted);
 end;
 

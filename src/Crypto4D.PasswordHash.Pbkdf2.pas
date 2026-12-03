@@ -5,7 +5,7 @@ interface
 uses
   System.SysUtils,
   Crypto4D.PasswordHash.Limits,
-  Crypto4D.PasswordHash.Verification;
+  Crypto4D.PasswordHash.VerificationOutcome;
 
 type
   /// <summary>
@@ -16,19 +16,29 @@ type
   TPbkdf2PasswordHash = class
   private
     const
-      Identifier       = 'pbkdf2-sha256';
-      HashFormat       = '$%s$i=%d,l=%d$%s$%s';
-      FieldCount       = 5;
-      ParameterCount   = 2;
-      IterationsPrefix = 'i=';
-      LengthPrefix     = 'l=';
+      Pbkdf2Identifier  = 'pbkdf2-sha256';
+      HashFormat        = '$%s$i=%d,l=%d$%s$%s';
+      FieldCount        = 5;
+      ParametersField   = 2;
+      SaltField         = 3;
+      HashField         = 4;
+      ParameterCount    = 2;
+      MinimumIterations = 1;
+      IterationsPrefix  = 'i=';
+      LengthPrefix      = 'l=';
 
-    class function TryParse(const Fields: TArray<string>; out Iterations: Integer; out Salt, Expected: TBytes): Boolean; static;
-    class function TryParseParameters(const Text: string; out Iterations, HashSize: Integer): Boolean; static;
-    class function Compare(const Password: string; const Iterations: Integer; const Salt, Expected: TBytes): TPasswordVerification; static;
+    class function TryParse(const Fields: TArray<string>;
+                            out Iterations: Integer;
+                            out Salt, Expected: TBytes): Boolean; static;
+    class function TryParseParameters(const Text: string; out Iterations, StatedHashSize: Integer): Boolean; static;
+    class function Compare(const Password: string;
+                           const Iterations: Integer;
+                           const Salt, Expected: TBytes): TPasswordVerificationOutcome; static;
 
   public
     const
+      SaltSize          = 16;
+      HashSize          = 32;
       DefaultIterations = 600000;
 
     /// <summary>
@@ -40,14 +50,15 @@ type
     /// <summary>
     ///   True for "pbkdf2-sha256".
     /// </summary>
-    class function IsIdentifier(const Text: string): Boolean; static;
+    class function IsIdentifier(const Identifier: string): Boolean; static;
 
     /// <summary>
-    ///   Checks a password against the fields of a PBKDF2 hash string.
+    ///   Checks a password against the fields of a PBKDF2 hash string. Only a hash of 32 bytes (l=32) is
+    ///   supported, the length that SHA-256 gives in one block.
     /// </summary>
     class function Verify(const Password: string;
                           const Fields: TArray<string>;
-                          const Limits: TPasswordHashLimits): TPasswordVerification; static;
+                          const Limits: TPasswordHashLimits): TPasswordVerificationOutcome; static;
   end;
 
 implementation
@@ -56,48 +67,50 @@ uses
   Crypto4D.Bytes,
   Crypto4D.Random,
   Crypto4D.Pbkdf2,
-  Crypto4D.PasswordHash.Fields;
+  Crypto4D.PasswordHash.Fields,
+  Crypto4D.PasswordHash.Encoding;
 
 class function TPbkdf2PasswordHash.Hash(const Password: string; const Iterations: Integer): string;
 begin
   const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
   try
-    const HashSize = TPasswordHashFields.HashSize;
-    const Salt     = TCryptoRandom.Bytes(TPasswordHashFields.SaltSize);
+    const Salt     = TCryptoRandom.Bytes(SaltSize);
     const Derived  = TPbkdf2HmacSha256.Derive(PasswordBytes, Salt, Iterations, HashSize);
-    const SaltText = TPasswordHashFields.Encode(Salt);
-    const HashText = TPasswordHashFields.Encode(Derived);
+    const SaltText = TPasswordHashEncoding.Encode(Salt);
+    const HashText = TPasswordHashEncoding.Encode(Derived);
 
-    Result := Format(HashFormat, [Identifier, Iterations, HashSize, SaltText, HashText]);
+    Result := Format(HashFormat, [Pbkdf2Identifier, Iterations, HashSize, SaltText, HashText]);
   finally
     TByteArrays.Wipe(PasswordBytes);
   end;
 end;
 
-class function TPbkdf2PasswordHash.IsIdentifier(const Text: string): Boolean;
+class function TPbkdf2PasswordHash.IsIdentifier(const Identifier: string): Boolean;
 begin
-  Result := (Text = Identifier);
+  Result := (Identifier = Pbkdf2Identifier);
 end;
 
 class function TPbkdf2PasswordHash.Verify(const Password: string;
                                           const Fields: TArray<string>;
-                                          const Limits: TPasswordHashLimits): TPasswordVerification;
+                                          const Limits: TPasswordHashLimits): TPasswordVerificationOutcome;
 begin
   var Iterations: Integer;
   var Salt: TBytes;
   var Expected: TBytes;
   const IsWellFormed = TryParse(Fields, Iterations, Salt, Expected);
   if not IsWellFormed then
-    Exit(TPasswordVerification.Unsupported);
+    Exit(TPasswordVerificationOutcome.Unsupported);
 
   const IsWithinLimits = Limits.AllowsPbkdf2(Iterations);
   if not IsWithinLimits then
-    Exit(TPasswordVerification.ExceedsLimits);
+    Exit(TPasswordVerificationOutcome.OutsideLimits);
 
   Result := Compare(Password, Iterations, Salt, Expected);
 end;
 
-class function TPbkdf2PasswordHash.TryParse(const Fields: TArray<string>; out Iterations: Integer; out Salt, Expected: TBytes): Boolean;
+class function TPbkdf2PasswordHash.TryParse(const Fields: TArray<string>;
+                                            out Iterations: Integer;
+                                            out Salt, Expected: TBytes): Boolean;
 begin
   Iterations := 0;
   Salt       := nil;
@@ -108,19 +121,23 @@ begin
     Exit(False);
 
   var StatedHashSize: Integer;
-  const IsWellFormed = (TryParseParameters(Fields[2], Iterations, StatedHashSize) and
-                        TPasswordHashFields.TryDecodeSaltAndHash(Fields[3], Fields[4], Salt, Expected));
+  const IsWellFormed = (TryParseParameters(Fields[ParametersField], Iterations, StatedHashSize) and
+                        TPasswordHashEncoding.TryDecodeSaltAndHash(Fields[SaltField],
+                                                                   Fields[HashField],
+                                                                   Salt,
+                                                                   Expected));
   if not IsWellFormed then
     Exit(False);
 
-  const HasStatedSize = (StatedHashSize = Length(Expected));
-  Result := HasStatedSize and (Iterations >= 1);
+  const HasSupportedSize = ((StatedHashSize = HashSize) and (Length(Expected) = HashSize));
+  Result := HasSupportedSize and (Iterations >= MinimumIterations);
 end;
 
-class function TPbkdf2PasswordHash.TryParseParameters(const Text: string; out Iterations, HashSize: Integer): Boolean;
+class function TPbkdf2PasswordHash.TryParseParameters(const Text: string;
+                                                      out Iterations, StatedHashSize: Integer): Boolean;
 begin
-  Iterations := 0;
-  HashSize   := 0;
+  Iterations     := 0;
+  StatedHashSize := 0;
 
   const Parts       = Text.Split([TPasswordHashFields.ParameterSeparator]);
   const HasTwoParts = (Length(Parts) = ParameterCount);
@@ -128,20 +145,22 @@ begin
     Exit(False);
 
   Result := TPasswordHashFields.TryParsePrefixedNumber(Parts[0], IterationsPrefix, Iterations) and
-            TPasswordHashFields.TryParsePrefixedNumber(Parts[1], LengthPrefix, HashSize);
+            TPasswordHashFields.TryParsePrefixedNumber(Parts[1], LengthPrefix, StatedHashSize);
 end;
 
-class function TPbkdf2PasswordHash.Compare(const Password: string; const Iterations: Integer; const Salt, Expected: TBytes): TPasswordVerification;
+class function TPbkdf2PasswordHash.Compare(const Password: string;
+                                           const Iterations: Integer;
+                                           const Salt, Expected: TBytes): TPasswordVerificationOutcome;
 begin
-  const ExpectedSize  = Length(Expected);
-  const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
-  try
-    const Actual  = TPbkdf2HmacSha256.Derive(PasswordBytes, Salt, Iterations, Integer(ExpectedSize));
-    const IsMatch = TByteArrays.AreEqual(Expected, Actual);
-    Result := TPasswordVerification.FromComparison(IsMatch);
-  finally
-    TByteArrays.Wipe(PasswordBytes);
-  end;
+  Result := TPasswordVerificationOutcome.Compare(Password,
+                                                 Expected,
+                                                 function(const PasswordBytes: TBytes): TBytes
+                                                 begin
+                                                   Result := TPbkdf2HmacSha256.Derive(PasswordBytes,
+                                                                                      Salt,
+                                                                                      Iterations,
+                                                                                      HashSize);
+                                                 end);
 end;
 
 end.

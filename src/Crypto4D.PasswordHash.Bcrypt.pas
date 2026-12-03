@@ -4,8 +4,9 @@ interface
 
 uses
   System.SysUtils,
+  Crypto4D.Bcrypt,
   Crypto4D.PasswordHash.Limits,
-  Crypto4D.PasswordHash.Verification;
+  Crypto4D.PasswordHash.VerificationOutcome;
 
 type
   /// <summary>
@@ -15,26 +16,33 @@ type
   TBcryptPasswordHash = class
   private
     const
-      Identifier2b  = '2b';
-      Identifier2a  = '2a';
-      Identifier2y  = '2y';
-      HashFormat    = '$%s$%.2d$%s%s';
-      FieldCount    = 4;
-      CostLength    = 2;
-      SaltLength    = 22;
-      HashLength    = 31;
-      KeyTerminator = 0;
-      ZeroCharacter = #0;
+      Identifier2b     = '2b';
+      Identifier2a     = '2a';
+      Identifier2y     = '2y';
+      HashFormat       = '$%s$%.2d$%s%s';
+      FieldCount       = 4;
+      CostField        = 2;
+      SaltAndHashField = 3;
+      CostLength       = 2;
+      SaltLength       = 22;
+      HashLength       = 31;
+      KeyTerminator    = 0;
+      ZeroCharacter    = #0;
 
     class procedure GuardPassword(const Password: string); static;
-    class function TryParse(const Fields: TArray<string>; out Cost: Integer; out Salt, Expected: TBytes): Boolean; static;
-    class function Compare(const Password: string; const Cost: Integer; const Salt, Expected: TBytes): TPasswordVerification; static;
-    class function Key(const Password: string): TBytes; static;
+    class function TryParse(const Fields: TArray<string>;
+                            out Cost: Integer;
+                            out Salt, Expected: TBytes): Boolean; static;
+    class function Compare(const Password: string;
+                           const Cost: Integer;
+                           const Salt, Expected: TBytes): TPasswordVerificationOutcome; static;
+    class function DeriveFromPassword(const PasswordBytes, Salt: TBytes; const Cost: Integer): TBytes; static;
+    class function KeyOf(const PasswordBytes: TBytes): TBytes; static;
 
   public
     const
       DefaultCost         = 12;
-      MaximumPasswordSize = 72;
+      MaximumPasswordSize = TBcrypt.MaximumKeySize;
 
     /// <summary>
     ///   Hashes a password with bcrypt under a fresh random salt.
@@ -54,7 +62,7 @@ type
     /// </summary>
     class function Verify(const Password: string;
                           const Fields: TArray<string>;
-                          const Limits: TPasswordHashLimits): TPasswordVerification; static;
+                          const Limits: TPasswordHashLimits): TPasswordVerificationOutcome; static;
   end;
 
 implementation
@@ -65,7 +73,6 @@ uses
   Crypto4D.Bytes,
   Crypto4D.Random,
   Crypto4D.UnpaddedBase64,
-  Crypto4D.Bcrypt,
   Crypto4D.PasswordHash.Fields;
 
 resourcestring
@@ -76,16 +83,16 @@ class function TBcryptPasswordHash.Hash(const Password: string; const Cost: Inte
 begin
   GuardPassword(Password);
 
-  const PasswordKey = Key(Password);
+  const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
   try
     const Salt     = TCryptoRandom.Bytes(TBcrypt.SaltSize);
-    const Derived  = TBcrypt.Derive(PasswordKey, Salt, Cost);
+    const Derived  = DeriveFromPassword(PasswordBytes, Salt, Cost);
     const SaltText = TUnpaddedBase64.Encode(Salt, TUnpaddedBase64.BcryptAlphabet);
     const HashText = TUnpaddedBase64.Encode(Derived, TUnpaddedBase64.BcryptAlphabet);
 
     Result := Format(HashFormat, [Identifier2b, Cost, SaltText, HashText]);
   finally
-    TByteArrays.Wipe(PasswordKey);
+    TByteArrays.Wipe(PasswordBytes);
   end;
 end;
 
@@ -108,76 +115,84 @@ end;
 
 class function TBcryptPasswordHash.Verify(const Password: string;
                                           const Fields: TArray<string>;
-                                          const Limits: TPasswordHashLimits): TPasswordVerification;
+                                          const Limits: TPasswordHashLimits): TPasswordVerificationOutcome;
 begin
   var Cost: Integer;
   var Salt: TBytes;
   var Expected: TBytes;
   const IsWellFormed = TryParse(Fields, Cost, Salt, Expected);
   if not IsWellFormed then
-    Exit(TPasswordVerification.Unsupported);
+    Exit(TPasswordVerificationOutcome.Unsupported);
 
   const IsWithinLimits = Limits.AllowsBcrypt(Cost);
   if not IsWithinLimits then
-    Exit(TPasswordVerification.ExceedsLimits);
+    Exit(TPasswordVerificationOutcome.OutsideLimits);
 
   const HoldsZero = Password.Contains(ZeroCharacter);
   if HoldsZero then
-    Exit(TPasswordVerification.Mismatch);
+    Exit(TPasswordVerificationOutcome.Mismatch);
 
   Result := Compare(Password, Cost, Salt, Expected);
 end;
 
-class function TBcryptPasswordHash.TryParse(const Fields: TArray<string>; out Cost: Integer; out Salt, Expected: TBytes): Boolean;
+class function TBcryptPasswordHash.TryParse(const Fields: TArray<string>;
+                                            out Cost: Integer;
+                                            out Salt, Expected: TBytes): Boolean;
 begin
   Cost     := 0;
   Salt     := nil;
   Expected := nil;
 
   const HasAllFields = ((Length(Fields) = FieldCount) and
-                        (Length(Fields[2]) = CostLength) and
-                        (Length(Fields[3]) = (SaltLength + HashLength)));
+                        (Length(Fields[CostField]) = CostLength) and
+                        (Length(Fields[SaltAndHashField]) = (SaltLength + HashLength)));
   if not HasAllFields then
     Exit(False);
 
-  const SaltText     = Fields[3].Substring(0, SaltLength);
-  const HashText     = Fields[3].Substring(SaltLength);
-  const IsWellFormed = (TPasswordHashFields.TryParseDigits(Fields[2], Cost) and
-                        TUnpaddedBase64.TryDecode(SaltText, TUnpaddedBase64.BcryptAlphabet, Salt) and
-                        TUnpaddedBase64.TryDecode(HashText, TUnpaddedBase64.BcryptAlphabet, Expected));
+  const Alphabet     = TUnpaddedBase64.BcryptAlphabet;
+  const SaltText     = Fields[SaltAndHashField].Substring(0, SaltLength);
+  const HashText     = Fields[SaltAndHashField].Substring(SaltLength);
+  const IsWellFormed = (TPasswordHashFields.TryParseDigits(Fields[CostField], Cost) and
+                        TUnpaddedBase64.TryDecodeIgnoringLeftoverBits(SaltText, Alphabet, Salt) and
+                        TUnpaddedBase64.TryDecode(HashText, Alphabet, Expected));
   if not IsWellFormed then
     Exit(False);
 
   Result := (Cost >= TBcrypt.MinimumCost) and (Cost <= TBcrypt.MaximumCost);
 end;
 
-class function TBcryptPasswordHash.Compare(const Password: string; const Cost: Integer; const Salt, Expected: TBytes): TPasswordVerification;
+class function TBcryptPasswordHash.Compare(const Password: string;
+                                           const Cost: Integer;
+                                           const Salt, Expected: TBytes): TPasswordVerificationOutcome;
 begin
-  const PasswordKey = Key(Password);
+  Result := TPasswordVerificationOutcome.Compare(Password,
+                                                 Expected,
+                                                 function(const PasswordBytes: TBytes): TBytes
+                                                 begin
+                                                   Result := DeriveFromPassword(PasswordBytes, Salt, Cost);
+                                                 end);
+end;
+
+class function TBcryptPasswordHash.DeriveFromPassword(const PasswordBytes, Salt: TBytes; const Cost: Integer): TBytes;
+begin
+  const Key = KeyOf(PasswordBytes);
   try
-    const Actual  = TBcrypt.Derive(PasswordKey, Salt, Cost);
-    const IsMatch = TByteArrays.AreEqual(Expected, Actual);
-    Result := TPasswordVerification.FromComparison(IsMatch);
+    Result := TBcrypt.Derive(Key, Salt, Cost);
   finally
-    TByteArrays.Wipe(PasswordKey);
+    TByteArrays.Wipe(Key);
   end;
 end;
 
-class function TBcryptPasswordHash.Key(const Password: string): TBytes;
+class function TBcryptPasswordHash.KeyOf(const PasswordBytes: TBytes): TBytes;
 begin
-  const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
-  try
-    const IsCutOff = (Length(PasswordBytes) >= TBcrypt.MaximumKeySize);
-    if IsCutOff then
-    begin
-      const CutOffBytes = Copy(PasswordBytes, 0, TBcrypt.MaximumKeySize);
-      Exit(CutOffBytes);
-    end;
-
-    Result := PasswordBytes + [KeyTerminator];
-  finally
-    TByteArrays.Wipe(PasswordBytes);
+  const IsCutOff = (Length(PasswordBytes) >= TBcrypt.MaximumKeySize);
+  if IsCutOff then
+  begin
+    const CutOffBytes = Copy(PasswordBytes, 0, TBcrypt.MaximumKeySize);
+    Exit(CutOffBytes);
   end;
+
+  Result := PasswordBytes + [KeyTerminator];
 end;
 
 end.

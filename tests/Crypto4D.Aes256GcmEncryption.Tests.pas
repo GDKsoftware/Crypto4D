@@ -1,4 +1,4 @@
-unit Crypto4D.Encryption.Tests;
+unit Crypto4D.Aes256GcmEncryption.Tests;
 
 interface
 
@@ -11,12 +11,14 @@ type
   TAes256GcmEncryptionTests = class
   private
     const
-      Message          = 'The quick brown fox jumps over the lazy dog';
-      UnicodeMessage   = 'Wachtwoord: p'#$00E4'ssw'#$00F6'rd '#$5BC6#$7801' '#$D83D#$DD11;
-      LongTextLength   = 5000;
-      BitsPerByte      = 8;
-      RecordId         = 'record 42';
-      OtherRecordId    = 'record 43';
+      Message        = 'The quick brown fox jumps over the lazy dog';
+      UnicodeMessage = 'Wachtwoord: p'#$00E4'ssw'#$00F6'rd '#$5BC6#$7801' '#$D83D#$DD11;
+      LongTextLength = 5000;
+      BitsPerByte    = 8;
+      RecordId       = 'record 42';
+      OtherRecordId  = 'record 43';
+      LineBreakAt    = 4;
+      NotUtf8: array [0 .. 1] of Byte = ($FF, $FE);
 
     var
       FKey: TBytes;
@@ -68,6 +70,9 @@ type
     procedure TryDecrypt_KeyNotOf32Bytes_RaisesArgumentError;
 
     [Test]
+    procedure TryDecryptString_KeyNotOf32BytesAndTextNotBase64_RaisesArgumentError;
+
+    [Test]
     [TestCase('Empty', '')]
     [TestCase('Ascii', Message)]
     [TestCase('Unicode', UnicodeMessage)]
@@ -84,6 +89,12 @@ type
     procedure TryDecryptString_NotAnEncryptedMessage_ReturnsFalse(const Encrypted: string);
 
     [Test]
+    procedure TryDecryptString_MessageWithLineBreak_ReturnsFalse;
+
+    [Test]
+    procedure TryDecryptString_PlaintextNotUtf8_ReturnsFalseAndEmptyText;
+
+    [Test]
     procedure TryDecryptString_OtherKey_ReturnsFalseAndEmptyText;
 
     [Test]
@@ -94,7 +105,9 @@ implementation
 
 uses
   Crypto4D.Errors,
-  Crypto4D.Encryption,
+  Crypto4D.Aes,
+  Crypto4D.Aes256GcmEncryption,
+  Crypto4D.EncryptionText,
   Crypto4D.TestSupport;
 
 procedure TAes256GcmEncryptionTests.Setup;
@@ -158,13 +171,13 @@ end;
 
 procedure TAes256GcmEncryptionTests.Encrypt_WithAssociatedData_DecryptsOnlyWithTheSameData;
 begin
-  const RecordId  = TEncoding.UTF8.GetBytes('customer/42');
-  const OtherId   = TEncoding.UTF8.GetBytes('customer/43');
-  const Encrypted = TAes256GcmEncryption.Encrypt(FKey, MessageBytes, RecordId);
+  const SameId    = TEncoding.UTF8.GetBytes(RecordId);
+  const OtherId   = TEncoding.UTF8.GetBytes(OtherRecordId);
+  const Encrypted = TAes256GcmEncryption.Encrypt(FKey, MessageBytes, SameId);
   var Decrypted: TBytes;
 
-  const WithSameData  = TAes256GcmEncryption.TryDecrypt(FKey, Encrypted, RecordId, Decrypted);
-  const WithOtherData = TAes256GcmEncryption.TryDecrypt(FKey, Encrypted, OtherId, Decrypted);
+  const WithSameData  = TAes256GcmEncryption.TryDecrypt(FKey, Encrypted, Decrypted, SameId);
+  const WithOtherData = TAes256GcmEncryption.TryDecrypt(FKey, Encrypted, Decrypted, OtherId);
   const WithoutData   = TAes256GcmEncryption.TryDecrypt(FKey, Encrypted, Decrypted);
 
   Assert.IsTrue(WithSameData, 'same associated data');
@@ -226,13 +239,26 @@ end;
 procedure TAes256GcmEncryptionTests.TryDecrypt_KeyNotOf32Bytes_RaisesArgumentError;
 begin
   const Encrypted = TAes256GcmEncryption.Encrypt(FKey, MessageBytes);
-  const WrongKey  = Copy(FKey, 0, 16);
+  const WrongKey  = Copy(FKey, 0, TAesBlockCipher.Aes128KeySize);
 
   Assert.WillRaise(
     procedure
     begin
       var Decrypted: TBytes;
       TAes256GcmEncryption.TryDecrypt(WrongKey, Encrypted, Decrypted);
+    end,
+    ECrypto4DArgumentError);
+end;
+
+procedure TAes256GcmEncryptionTests.TryDecryptString_KeyNotOf32BytesAndTextNotBase64_RaisesArgumentError;
+begin
+  const WrongKey = Copy(FKey, 0, TAesBlockCipher.Aes128KeySize);
+
+  Assert.WillRaise(
+    procedure
+    begin
+      var Decrypted: string;
+      TAes256GcmEncryption.TryDecryptString(WrongKey, 'not Base64', Decrypted);
     end,
     ECrypto4DArgumentError);
 end;
@@ -267,6 +293,35 @@ begin
   Assert.IsFalse(IsDecrypted);
 end;
 
+procedure TAes256GcmEncryptionTests.TryDecryptString_MessageWithLineBreak_ReturnsFalse;
+begin
+  const Encrypted     = TAes256GcmEncryption.EncryptString(FKey, Message);
+  const WithLineBreak = Encrypted.Insert(LineBreakAt, sLineBreak);
+
+  var Decrypted: string;
+  const IsDecrypted = TAes256GcmEncryption.TryDecryptString(FKey, WithLineBreak, Decrypted);
+
+  Assert.IsFalse(IsDecrypted);
+end;
+
+procedure TAes256GcmEncryptionTests.TryDecryptString_PlaintextNotUtf8_ReturnsFalseAndEmptyText;
+begin
+  const Plaintext = TBytes.Create(NotUtf8[0], NotUtf8[1]);
+  const Sealed    = TAes256GcmEncryption.Encrypt(FKey, Plaintext);
+  const Encrypted = TEncryptionText.EncodeBase64(Sealed);
+
+  var Decrypted   := Message;
+  var IsDecrypted := True;
+  Assert.WillNotRaise(
+    procedure
+    begin
+      IsDecrypted := TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, Decrypted);
+    end);
+
+  Assert.IsFalse(IsDecrypted);
+  Assert.AreEqual('', Decrypted);
+end;
+
 procedure TAes256GcmEncryptionTests.TryDecryptString_OtherKey_ReturnsFalseAndEmptyText;
 begin
   const Encrypted = TAes256GcmEncryption.EncryptString(FKey, Message);
@@ -286,9 +341,9 @@ begin
   const Encrypted = TAes256GcmEncryption.EncryptString(FKey, Message, SameId);
 
   var Decrypted: string;
-  const OpensWithSame    = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, SameId, Decrypted);
+  const OpensWithSame    = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, Decrypted, SameId);
   const SameText         = Decrypted;
-  const OpensWithOther   = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, OtherId, Decrypted);
+  const OpensWithOther   = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, Decrypted, OtherId);
   const OpensWithoutData = TAes256GcmEncryption.TryDecryptString(FKey, Encrypted, Decrypted);
 
   Assert.IsTrue(OpensWithSame, 'same associated data');

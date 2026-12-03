@@ -13,11 +13,18 @@ type
   TUnpaddedBase64 = class
   private
     const
-      BitsPerCharacter = 6;
-      BitsPerByte      = 8;
-      CharacterMask    = $3F;
-      NotFoundFlag     = $100;
+      BitsPerCharacter   = 6;
+      BitsPerByte        = 8;
+      CharactersPerGroup = 4;
+      ImpossibleLength   = 1;
+      CharacterMask      = $3F;
+      BufferMask         = $FFFF;
+      NotFoundFlag       = $100;
+      SignBit            = 31;
 
+    class function TryDecodeText(const Text, Alphabet: string;
+                                 const AcceptsLeftoverBits: Boolean;
+                                 out Bytes: TBytes): Boolean; static;
     class function CharacterOf(const Value: UInt32; const Alphabet: string): Char; static;
     class function ValueOf(const Character: Char; const Alphabet: string): UInt32; static;
     class function EqualMask(const Left, Right: UInt32): UInt32; static;
@@ -30,7 +37,7 @@ type
       BcryptAlphabet   = './ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
     /// <summary>
-    ///   Encodes bytes.
+    ///   Encodes bytes. Bits of the last character that follow the last byte are zero.
     /// </summary>
     /// <param name="Bytes">Bytes to encode; may be empty.</param>
     /// <param name="Alphabet">The 64 characters that stand for the values 0 up to 63.</param>
@@ -39,16 +46,22 @@ type
     class function Encode(const Bytes: TBytes; const Alphabet: string): string; static;
 
     /// <summary>
-    ///   Decodes text. Bits left over after the last whole byte are ignored.
+    ///   Decodes text as Encode writes it.
     /// </summary>
     /// <param name="Text">Text to decode; may be empty.</param>
     /// <param name="Alphabet">The 64 characters that stand for the values 0 up to 63.</param>
     /// <param name="Bytes">The decoded bytes when the result is True, otherwise empty.</param>
-    /// <returns>False when Text holds a character outside the alphabet, padding included, or has a length
-    ///   that no number of bytes encodes to.</returns>
+    /// <returns>False when Text holds a character outside the alphabet, padding included, has a length that
+    ///   no number of bytes encodes to, or has a bit set after the last whole byte.</returns>
     /// <remarks>Each character is compared with every character of the alphabet, with masks and without a
     ///   branch, so the time does not depend on the value of the text, only on its length.</remarks>
     class function TryDecode(const Text, Alphabet: string; out Bytes: TBytes): Boolean; static;
+
+    /// <summary>
+    ///   Decodes text as TryDecode does, but ignores the bits after the last whole byte. bcrypt salts made by
+    ///   other libraries carry such bits, and bcrypt itself ignores them.
+    /// </summary>
+    class function TryDecodeIgnoringLeftoverBits(const Text, Alphabet: string; out Bytes: TBytes): Boolean; static;
   end;
 
 implementation
@@ -61,7 +74,7 @@ begin
     var BitCount := 0;
     for var Value in Bytes do
     begin
-      Buffer := ((Buffer shl BitsPerByte) or Value) and $FFFF;
+      Buffer := ((Buffer shl BitsPerByte) or Value) and BufferMask;
       Inc(BitCount, BitsPerByte);
       while BitCount >= BitsPerCharacter do
       begin
@@ -100,15 +113,28 @@ end;
 
 class function TUnpaddedBase64.TryDecode(const Text, Alphabet: string; out Bytes: TBytes): Boolean;
 begin
+  Result := TryDecodeText(Text, Alphabet, False, Bytes);
+end;
+
+class function TUnpaddedBase64.TryDecodeIgnoringLeftoverBits(const Text, Alphabet: string; out Bytes: TBytes): Boolean;
+begin
+  Result := TryDecodeText(Text, Alphabet, True, Bytes);
+end;
+
+class function TUnpaddedBase64.TryDecodeText(const Text, Alphabet: string;
+                                             const AcceptsLeftoverBits: Boolean;
+                                             out Bytes: TBytes): Boolean;
+begin
   Bytes := nil;
 
   const TextLength        = Length(Text);
-  const HasPossibleLength = ((TextLength mod 4) <> 1);
+  const HasPossibleLength = ((TextLength mod CharactersPerGroup) <> ImpossibleLength);
   if not HasPossibleLength then
     Exit(False);
 
+  const DecodedSize = (Int64(TextLength) * BitsPerCharacter) div BitsPerByte;
   var Decoded: TBytes;
-  SetLength(Decoded, (TextLength * BitsPerCharacter) div BitsPerByte);
+  SetLength(Decoded, NativeInt(DecodedSize));
 
   var Buffer: UInt32   := 0;
   var Missing: UInt32  := 0;
@@ -118,7 +144,7 @@ begin
   begin
     const Value = ValueOf(Character, Alphabet);
     Missing := Missing or (Value and NotFoundFlag);
-    Buffer  := ((Buffer shl BitsPerCharacter) or (Value and CharacterMask)) and $FFFF;
+    Buffer  := ((Buffer shl BitsPerCharacter) or (Value and CharacterMask)) and BufferMask;
     Inc(BitCount, BitsPerCharacter);
 
     const HasWholeByte = (BitCount >= BitsPerByte);
@@ -130,8 +156,15 @@ begin
     end;
   end;
 
-  const IsInAlphabet = (Missing = 0);
-  if not IsInAlphabet then
+  if not AcceptsLeftoverBits then
+  begin
+    const LeftoverMask = (UInt32(1) shl BitCount) - 1;
+    const LeftoverZero = EqualMask(Buffer and LeftoverMask, 0);
+    Missing := Missing or ((not LeftoverZero) and NotFoundFlag);
+  end;
+
+  const IsValid = (Missing = 0);
+  if not IsValid then
     Exit(False);
 
   Bytes  := Decoded;
@@ -154,13 +187,13 @@ begin
   Result := Value or ((not Found) and NotFoundFlag);
 end;
 
-{$IFOPT Q+}{$DEFINE CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS OFF}{$ENDIF}
+{$I Crypto4D.OverflowOff.inc}
 class function TUnpaddedBase64.EqualMask(const Left, Right: UInt32): UInt32;
 begin
   const Difference = Left xor Right;
-  const IsEqualBit = (Difference - UInt32(1)) shr 31;
+  const IsEqualBit = (Difference - UInt32(1)) shr SignBit;
   Result := UInt32(0) - IsEqualBit;
 end;
-{$IFDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS ON}{$UNDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$ENDIF}
+{$I Crypto4D.OverflowRestore.inc}
 
 end.

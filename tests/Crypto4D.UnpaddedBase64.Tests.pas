@@ -24,7 +24,6 @@ type
     [TestCase('TwoBytes', 'Zm8,fo')]
     [TestCase('ThreeBytes', 'Zm9v,foo')]
     [TestCase('SixBytes', 'Zm9vYmFy,foobar')]
-    [TestCase('LeftoverBitsSet', 'Zh,f')]
     procedure TryDecode_Rfc4648TestVector_ReturnsTheBytes(const Encoded, Expected: string);
 
     [Test]
@@ -39,7 +38,18 @@ type
     [TestCase('Space', 'Zm 9v')]
     [TestCase('UrlAlphabet', 'Zm9-')]
     [TestCase('NonAscii', 'Zm9'#$00E9)]
+    [TestCase('LeftoverBitsOfOneByte', 'Zh')]
+    [TestCase('LeftoverBitsOfTwoBytes', 'Zm9')]
     procedure TryDecode_InvalidText_ReturnsFalse(const Encoded: string);
+
+    [Test]
+    [TestCase('LeftoverBitsOfOneByte', 'Zh,f')]
+    [TestCase('LeftoverBitsOfTwoBytes', 'Zm9,fo')]
+    [TestCase('NoLeftoverBits', 'Zm8,fo')]
+    procedure TryDecodeIgnoringLeftoverBits_AnyLeftoverBits_ReturnsTheBytes(const Encoded, Expected: string);
+
+    [Test]
+    procedure TryDecodeIgnoringLeftoverBits_CharacterOutsideAlphabet_ReturnsFalse;
 
     [Test]
     procedure EncodeAndTryDecode_EveryLengthAndBothAlphabets_RoundTrip;
@@ -104,6 +114,26 @@ begin
 
   Assert.IsFalse(IsDecoded);
   Assert.AreEqual<NativeInt>(0, Length(Bytes));
+end;
+
+procedure TUnpaddedBase64Tests.TryDecodeIgnoringLeftoverBits_AnyLeftoverBits_ReturnsTheBytes(const Encoded,
+                                                                                             Expected: string);
+begin
+  var Bytes: TBytes;
+
+  const IsDecoded = TUnpaddedBase64.TryDecodeIgnoringLeftoverBits(Encoded, TUnpaddedBase64.StandardAlphabet, Bytes);
+
+  Assert.IsTrue(IsDecoded);
+  Assert.AreEqual(Expected, TEncoding.ASCII.GetString(Bytes));
+end;
+
+procedure TUnpaddedBase64Tests.TryDecodeIgnoringLeftoverBits_CharacterOutsideAlphabet_ReturnsFalse;
+begin
+  var Bytes: TBytes;
+
+  const IsDecoded = TUnpaddedBase64.TryDecodeIgnoringLeftoverBits('Zm9-', TUnpaddedBase64.StandardAlphabet, Bytes);
+
+  Assert.IsFalse(IsDecoded);
 end;
 
 procedure TUnpaddedBase64Tests.EncodeAndTryDecode_EveryLengthAndBothAlphabets_RoundTrip;
