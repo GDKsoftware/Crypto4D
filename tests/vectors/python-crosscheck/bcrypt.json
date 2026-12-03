@@ -1,0 +1,194 @@
+[
+ {
+  "password": "",
+  "hash": "$2b$04$ei.l0EeA0LxIJl09m8IxoeHqW1bnhXhCp0BsO3bKf/7bCiW66oLeu"
+ },
+ {
+  "password": "",
+  "hash": "$2a$04$pX7zHlfK0jtVte3eX0/PzuZibHd0NnD2k40vRZJfCETI.fv1BaKYG"
+ },
+ {
+  "password": "",
+  "hash": "$2b$05$w7m2hhoh7dVxF.I6GGKbU.BaeZxOg4qnCKQf5HvvdP1tuWaT/NHC."
+ },
+ {
+  "password": "",
+  "hash": "$2a$05$uR5P8wY/7N2bZ6fOsBB8NOH9N4OhHDelKlXlGzxzy3lHjYXaNH2v."
+ },
+ {
+  "password": "",
+  "hash": "$2b$07$xzycC.wGccvpYH1C44JipuQon9Z3z5AbswbtvNDNk2b/KxXWZT/EC"
+ },
+ {
+  "password": "",
+  "hash": "$2a$07$jelLL.PJYUpgHFPVgAFRi.3Fpcft4EygpmM6A8tvzc65i9UBqw576"
+ },
+ {
+  "password": "a",
+  "hash": "$2b$04$7Vebl/wxQpw2R/vQHdZDqeXwE84zu1pI9vThK/1ebT8Ev6xnHJehW"
+ },
+ {
+  "password": "a",
+  "hash": "$2a$04$XsT25s0hNn0pFkD2knmdtuo3YGGSOqjQ3ilbUljQI7leXJG1SXeAm"
+ },
+ {
+  "password": "a",
+  "hash": "$2b$05$ek/f/GF1wMuDAefTUxW/b.h2DnSTCYEHBV1857L.mwHeC4I8UKnj."
+ },
+ {
+  "password": "a",
+  "hash": "$2a$05$Sox8sP7SAibOYB4EdkSkqekA2772k4ReQH/m2Q84ntSPjrRvcPRe."
+ },
+ {
+  "password": "a",
+  "hash": "$2b$07$HC0DCR.KuXip7b9oZaAcT.pQgsUAs0syMO9wn972tzc.278JnD7ES"
+ },
+ {
+  "password": "a",
+  "hash": "$2a$07$g5kJYR6QdEGFjpfqCn.Ea.xXarRB0wIKYc4bnsUJB/OFIAZZLsgg6"
+ },
+ {
+  "password": "password",
+  "hash": "$2b$04$vy/JWpBLjSrgwRNP5Lcg0uKaoDhufoVswwyboDCEe9leGE8BNSfPm"
+ },
+ {
+  "password": "password",
+  "hash": "$2a$04$L98yR1a9ZGZERC6J4f13setCPxOtPOdNgj8654LFoLbijo/taaVEy"
+ },
+ {
+  "password": "password",
+  "hash": "$2b$05$9Etztb8E/gw9b9r/HIwAP.8vn94/PQaSPisjf3g.usXQbiM67hyca"
+ },
+ {
+  "password": "password",
+  "hash": "$2a$05$6iPUm.CxfqihZbC5g6YTyO5b4iywMFQwwcQ5U1U8VtyP1nbw.2PEi"
+ },
+ {
+  "password": "password",
+  "hash": "$2b$07$9cf4RkASrGr5hvU74AlKZ.p8fkq4XlZXR/KWlqQT0zM6J8OLN2K/i"
+ },
+ {
+  "password": "password",
+  "hash": "$2a$07$V6xl7o2e6cLE7JyStxy1cO5xAMDg/UqJ4ePdVYY23byoNgSernbv."
+ },
+ {
+  "password": "correct horse battery staple",
+  "hash": "$2b$04$xCqDza1O2qZs7XrwaSGNhuwArQg1AsznH8Sx/BKLV/PUc5OJqkW0G"
+ },
+ {
+  "password": "correct horse battery staple",
+  "hash": "$2a$04$NZEuYhcW.ESEjEgj.nhoA.Hs5wbw.gtDGb22hXjnz6j.P7X3NIpgS"
+ },
+ {
+  "password": "correct horse battery staple",
+  "hash": "$2b$05$3tOS1KcR/VlCWJOlcv4YeuABxRkr8F8B0.EOQa46sKRfrQFMj8ch2"
+ },
+ {
+  "password": "correct horse battery staple",
+  "hash": "$2a$05$wNih4v3ogXGAbxqH5fRIbeMrkpqNbE6hDXtysEfb7m/ics67kxeaq"
+ },
+ {
+  "password": "correct horse battery staple",
+  "hash": "$2b$07$4NlDrJRpSD./9lY8DVxoBuCyedipxNYPdNiUDdySjDfaRXNxgMp/W"
+ },
+ {
+  "password": "correct horse battery staple",
+  "hash": "$2a$07$ke5Q1hZAozSgY/FLAis5JOB6t4lAKpoCrNe908FJTBx0xhGkkdkL."
+ },
+ {
+  "password": "p\u00e4ssw\u00f6rd",
+  "hash": "$2b$04$Mkx5Yi566J0sH/rVrQJQqObP16KzsDII5/06mvFFdluSEs6cG4Aoi"
+ },
+ {
+  "password": "p\u00e4ssw\u00f6rd",
+  "hash": "$2a$04$wFW4SmJNdtNAFSuNVqWLJ.Bp.pCJQfWpvy5wLItw41qM2tkFz8H1G"
+ },
+ {
+  "password": "p\u00e4ssw\u00f6rd",
+  "hash": "$2b$05$oKROrxYKC8vrpgLXPf4gueUzEcvbZkJksI14jgHUDyLG1YR/K4F52"
+ },
+ {
+  "password": "p\u00e4ssw\u00f6rd",
+  "hash": "$2a$05$GLu32b/zbLqQevt9w6S1zO0mEHJhBLFtp7INMkeMLhQfjugp4L9Ry"
+ },
+ {
+  "password": "p\u00e4ssw\u00f6rd",
+  "hash": "$2b$07$4idrcoQt6T76EJBqv/S0yOiRsbZot6r6ps/we.uXQ8D7EUZLJKcBa"
+ },
+ {
+  "password": "p\u00e4ssw\u00f6rd",
+  "hash": "$2a$07$sQ4Z3EgI0KcQ5DF7ZC/.Men9ZsAOe91XYv1V0n4ZgzuNefWH2RA7y"
+ },
+ {
+  "password": "\u5bc6\u7801\ud83d\udd11",
+  "hash": "$2b$04$KJOGZbfM5EjiB47B6PTlKeaebp25zzpQHItU.FdbrLcgNHw1CBpDy"
+ },
+ {
+  "password": "\u5bc6\u7801\ud83d\udd11",
+  "hash": "$2a$04$vDfUts0LFF4WbBwSvpOVLOTJAUTactgNIL6XmOxy6hVGNn1UqfzEK"
+ },
+ {
+  "password": "\u5bc6\u7801\ud83d\udd11",
+  "hash": "$2b$05$Gi23YuI23iVGv/xFeK/FZ.UxFkICiC3oEIqZgySaH98FwTCWifZ8e"
+ },
+ {
+  "password": "\u5bc6\u7801\ud83d\udd11",
+  "hash": "$2a$05$zCGtAwoCN7ForXZSvfgZW.IarADtAcciaqiaDT6REp8yVITjGK67q"
+ },
+ {
+  "password": "\u5bc6\u7801\ud83d\udd11",
+  "hash": "$2b$07$SWVeieH/FXqAwNl0P1I7.uV4y4Ip2PIZH16R4ueGVe2IhhktzRUwu"
+ },
+ {
+  "password": "\u5bc6\u7801\ud83d\udd11",
+  "hash": "$2a$07$ZLiRVdPcQLQrR938s69fHOIiEvmKxtGozAcqxUQR3kU.xjsW6C8oG"
+ },
+ {
+  "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "hash": "$2b$04$fvB9BXi4R.FNI1K9FKyzMeGFMZAcZwejznuCldxzs/RhdMG7NnPtK"
+ },
+ {
+  "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "hash": "$2a$04$Sb7GhkOI5eToa5d.UjXg..o4SWx0RkJvogcARb2MXCYhckDoCX9UK"
+ },
+ {
+  "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "hash": "$2b$05$TOta1iQ9wYZTB/Vni5Z8vesRCLhg3lSIhLP2pDudo7gF6/tnUCJJu"
+ },
+ {
+  "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "hash": "$2a$05$KD.b/Kg2mHVIwnsW3NBfs.lb8Aahfivz4GumKOymhIB7ZhgZMABGC"
+ },
+ {
+  "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "hash": "$2b$07$emrksSPHpSOUbNM6.vCa.OUtma6MQhs413mlKjyoxAxApQF9q5hXK"
+ },
+ {
+  "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "hash": "$2a$07$o2.Ii7/88MuPLxmGpKWQ7OZsV7EUr8AzTYW1jXzPeGMN.0NGH0SnG"
+ },
+ {
+  "password": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "hash": "$2b$04$cOAQnd..hV8pceO7pqfgiOrg8RQWt0Clf2wCastHvBzJCXyWMdS2G"
+ },
+ {
+  "password": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "hash": "$2a$04$tPeRrwGcIf8gj1YBZVIp0eF7xnK6bmZ1UCAA8iUhJJk.8KlswKwnK"
+ },
+ {
+  "password": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "hash": "$2b$05$a88K/ptAKH1Vrrq4Wuh2JuTKRpKnQqgrMhfEzqxYLSNt.jd5W56WK"
+ },
+ {
+  "password": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "hash": "$2a$05$3hFVjBaNx4NZ1Bto9niUWOSHog8yZ3PRchIumWbPeojveq.K2w9Xq"
+ },
+ {
+  "password": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "hash": "$2b$07$SGr0jl0F6omCb/mkG2SD3uZPzlJdQmLHUTWQMimue2W9Q1QqrWfBK"
+ },
+ {
+  "password": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "hash": "$2a$07$Hx1lvMegICWLGXAHdyf...UkyeRW1.hV.JdtgYOxey6GD/4BYWxHC"
+ }
+]

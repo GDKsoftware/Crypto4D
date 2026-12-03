@@ -48,6 +48,7 @@ type
     class function HexToBytes(const Hex: string): TBytes; static;
     class function BytesToHex(const Bytes: TBytes): string; static;
     class function FlipBit(const Bytes: TBytes; const BitIndex: NativeInt): TBytes; static;
+    class function Filled(const Value: Byte; const Count: Integer): TBytes; static;
     class function DerElement(const Tag: Byte; const Content: TBytes): TBytes; static;
     class procedure Log(const Text: string); static;
   end;
@@ -234,6 +235,14 @@ begin
   const ByteIndex  = BitIndex div 8;
   const Mask: Byte = Byte(1 shl (BitIndex mod 8));
   Result[ByteIndex] := Result[ByteIndex] xor Mask;
+end;
+
+class function TTestSupport.Filled(const Value: Byte; const Count: Integer): TBytes;
+begin
+  SetLength(Result, Count);
+  const HasContent = (Count > 0);
+  if HasContent then
+    FillChar(Result[0], Count, Value);
 end;
 
 class function TTestSupport.DerElement(const Tag: Byte; const Content: TBytes): TBytes;

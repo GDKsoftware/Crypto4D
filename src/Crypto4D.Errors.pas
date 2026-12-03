@@ -7,7 +7,8 @@ uses
 
 type
   /// <summary>
-  ///   Base class of every exception that Crypto4D raises.
+  ///   Base class of every exception that Crypto4D raises itself. Beside these, the RTL raises EOutOfMemory when
+  ///   the operating system cannot deliver memory; the routines that allocate the memory of Argon2 say so.
   /// </summary>
   ECrypto4DError = class(Exception);
 
@@ -22,6 +23,17 @@ type
   ///   that does not exist.
   /// </summary>
   ECrypto4DArithmeticError = class(ECrypto4DError);
+
+  /// <summary>
+  ///   Raised when the operating system cannot deliver random bytes for a key, a nonce or a salt.
+  /// </summary>
+  ECrypto4DRandomError = class(ECrypto4DError);
+
+  /// <summary>
+  ///   Raised when an object is used in a state it cannot work in, such as an AES cipher that was wiped. This
+  ///   points at a fault in the calling code or in Crypto4D, not at bad input.
+  /// </summary>
+  ECrypto4DStateError = class(ECrypto4DError);
 
 implementation
 

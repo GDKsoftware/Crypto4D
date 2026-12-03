@@ -92,6 +92,33 @@
         <DCCReference Include="..\src\Crypto4D.Edwards25519.pas"/>
         <DCCReference Include="..\src\Crypto4D.Ed25519.pas"/>
         <DCCReference Include="..\src\Crypto4D.X509.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Random.pas"/>
+        <DCCReference Include="..\src\Crypto4D.ByteOrder.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Aes.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Ghash.pas"/>
+        <DCCReference Include="..\src\Crypto4D.AesGcm.pas"/>
+        <DCCReference Include="..\src\Crypto4D.EncryptionText.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Aes256GcmEncryption.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Blake2b.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Argon2.pas"/>
+        <DCCReference Include="..\src\Crypto4D.BlowfishTables.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Bcrypt.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Pbkdf2.pas"/>
+        <DCCReference Include="..\src\Crypto4D.UnpaddedBase64.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Bits64.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Argon2.Variant.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Argon2.Parameters.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Limits.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.VerificationOutcome.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Fields.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Encoding.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Argon2.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Bcrypt.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Pbkdf2.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordEncryption.DecryptionOutcome.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordEnvelope.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordEncryption.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

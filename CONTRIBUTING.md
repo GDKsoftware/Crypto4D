@@ -34,9 +34,11 @@ used. A source with its own licence gets a copy of it as `LICENSE` in that folde
 section of the README.
 
 Expected results come from the source or from an independent implementation, never from Crypto4D.
+`tests\tools\generate_crosscheck_vectors.py` writes the cases in `tests\vectors\python-crosscheck` with
+Python; its `SOURCE.md` names the packages and versions.
 
 ## Pull requests
 
-One subject per pull request. Follow the style of the code around your change, and update the README when
-you change public behaviour. By contributing, you agree that your contribution is released under the
-[MIT License](LICENSE).
+One subject per pull request. Follow the style of the code around your change and the exceptions in
+[coding-rules.md](coding-rules.md), and update the README when you change public behaviour. By
+contributing, you agree that your contribution is released under the [MIT License](LICENSE).

@@ -19,6 +19,13 @@ type
     /// <returns>True when both arrays have the same length and the same content. False when the lengths
     ///   differ.</returns>
     class function AreEqual(const Left, Right: TBytes): Boolean; static;
+
+    /// <summary>
+    ///   Overwrites every byte of an array with zero, for a buffer that held a key, a password or plaintext.
+    ///   Every variable that refers to the same array sees the zeros.
+    /// </summary>
+    /// <param name="Buffer">Array to overwrite; may be empty.</param>
+    class procedure Wipe(const Buffer: TBytes); static;
   end;
 
 implementation
@@ -36,6 +43,15 @@ begin
   end;
 
   Result := (Difference = 0);
+end;
+
+class procedure TByteArrays.Wipe(const Buffer: TBytes);
+begin
+  const IsEmpty = (Length(Buffer) = 0);
+  if IsEmpty then
+    Exit;
+
+  FillChar(Buffer[0], Length(Buffer), 0);
 end;
 
 end.
