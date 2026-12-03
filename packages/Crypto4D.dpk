@@ -57,6 +57,15 @@ contains
   Crypto4D.Bcrypt in '..\src\Crypto4D.Bcrypt.pas',
   Crypto4D.Pbkdf2 in '..\src\Crypto4D.Pbkdf2.pas',
   Crypto4D.UnpaddedBase64 in '..\src\Crypto4D.UnpaddedBase64.pas',
-  Crypto4D.PasswordHash in '..\src\Crypto4D.PasswordHash.pas';
+  Crypto4D.PasswordHash in '..\src\Crypto4D.PasswordHash.pas',
+  Crypto4D.Bits64 in '..\src\Crypto4D.Bits64.pas',
+  Crypto4D.Argon2.Variant in '..\src\Crypto4D.Argon2.Variant.pas',
+  Crypto4D.Argon2.Parameters in '..\src\Crypto4D.Argon2.Parameters.pas',
+  Crypto4D.PasswordHash.Limits in '..\src\Crypto4D.PasswordHash.Limits.pas',
+  Crypto4D.PasswordHash.Verification in '..\src\Crypto4D.PasswordHash.Verification.pas',
+  Crypto4D.PasswordHash.Fields in '..\src\Crypto4D.PasswordHash.Fields.pas',
+  Crypto4D.PasswordHash.Argon2 in '..\src\Crypto4D.PasswordHash.Argon2.pas',
+  Crypto4D.PasswordHash.Bcrypt in '..\src\Crypto4D.PasswordHash.Bcrypt.pas',
+  Crypto4D.PasswordHash.Pbkdf2 in '..\src\Crypto4D.PasswordHash.Pbkdf2.pas';
 
 end.

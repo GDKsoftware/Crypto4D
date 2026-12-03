@@ -3,7 +3,8 @@ unit Crypto4D.Blake2b;
 interface
 
 uses
-  System.SysUtils;
+  System.SysUtils,
+  Crypto4D.Bits64;
 
 type
   /// <summary>
@@ -17,10 +18,10 @@ type
       TWorkVector = array [0 .. 15] of UInt64;
 
     const
-      BlockSize    = 128;
-      BytesPerWord = 8;
-      BitsPerByte  = 8;
-      RoundCount   = 12;
+      BlockSize     = 128;
+      BytesPerWord  = 8;
+      BitsPerByte   = 8;
+      RoundCount    = 12;
       ParameterBase = UInt64($01010000);
       InitialState: TState = (
         UInt64($6A09E667F3BCC908), UInt64($BB67AE8584CAA73B), UInt64($3C6EF372FE94F82B), UInt64($A54FF53A5F1D36F1),
@@ -40,7 +41,6 @@ type
     class function LoadBlock(const Message: TBytes; const Offset: NativeInt; const Count: Integer): TBlock; static;
     class procedure Compress(const Block: TBlock; const ByteCount: UInt64; const IsLastBlock: Boolean; var State: TState); static;
     class procedure Mix(const First, Second: UInt64; var A, B, C, D: UInt64); static; inline;
-    class function RotateRight(const Value: UInt64; const Count: Integer): UInt64; static; inline;
 
   public
     const
@@ -148,19 +148,14 @@ end;
 class procedure TBlake2b.Mix(const First, Second: UInt64; var A, B, C, D: UInt64);
 begin
   A := A + B + First;
-  D := RotateRight(D xor A, 32);
+  D := TBits64.RotateRight(D xor A, 32);
   C := C + D;
-  B := RotateRight(B xor C, 24);
+  B := TBits64.RotateRight(B xor C, 24);
   A := A + B + Second;
-  D := RotateRight(D xor A, 16);
+  D := TBits64.RotateRight(D xor A, 16);
   C := C + D;
-  B := RotateRight(B xor C, 63);
+  B := TBits64.RotateRight(B xor C, 63);
 end;
 {$IFDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS ON}{$UNDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$ENDIF}
-
-class function TBlake2b.RotateRight(const Value: UInt64; const Count: Integer): UInt64;
-begin
-  Result := (Value shr Count) or (Value shl (64 - Count));
-end;
 
 end.

@@ -3,54 +3,12 @@ unit Crypto4D.Argon2;
 interface
 
 uses
-  System.SysUtils;
+  System.SysUtils,
+  Crypto4D.Bits64,
+  Crypto4D.Argon2.Variant,
+  Crypto4D.Argon2.Parameters;
 
 type
-  {$SCOPEDENUMS ON}
-  /// <summary>
-  ///   The three variants of Argon2. Argon2id is the one to use for passwords; the other two exist to verify
-  ///   hashes made elsewhere.
-  /// </summary>
-  TArgon2Variant = (Argon2d, Argon2i, Argon2id);
-  {$SCOPEDENUMS OFF}
-
-  /// <summary>
-  ///   The cost of an Argon2 computation.
-  /// </summary>
-  TArgon2Parameters = record
-  public
-    const
-      MinimumMemoryPerLane = 8;
-      MaximumParallelism   = 16777215;
-      RecommendedMemoryKiB = 19456;
-      RecommendedPasses    = 2;
-
-    var
-      /// <summary>Memory in KiB (m): at least 8 times Parallelism.</summary>
-      MemoryKiB: Integer;
-      /// <summary>Number of passes over the memory (t): at least 1.</summary>
-      Passes: Integer;
-      /// <summary>Number of lanes (p): from 1 up to 16777215. The lanes are computed one after the other, so
-      ///   a higher value does not make the computation faster here.</summary>
-      Parallelism: Integer;
-
-    /// <summary>
-    ///   Returns the given parameters as a record. Nothing is checked here; IsValid and TArgon2.Derive do that.
-    /// </summary>
-    class function Create(const MemoryKiB, Passes, Parallelism: Integer): TArgon2Parameters; static;
-
-    /// <summary>
-    ///   19 MiB of memory, 2 passes and 1 lane: the second Argon2id configuration of the OWASP Password
-    ///   Storage Cheat Sheet.
-    /// </summary>
-    class function Recommended: TArgon2Parameters; static;
-
-    /// <summary>
-    ///   True when the three values are within the limits of RFC 9106.
-    /// </summary>
-    function IsValid: Boolean;
-  end;
-
   /// <summary>
   ///   The memory-hard function Argon2, version 1.3 (RFC 9106). This is the raw function with bytes in and bytes
   ///   out; TPasswordHash builds password hash strings on top of it.
@@ -70,6 +28,9 @@ type
       SeedDigestSize     = 64;
       ChainedDigestSize  = 32;
       LaneSeedBlockCount = 2;
+      SeedNumberCount    = 6;
+      SeedBytesCount     = 4;
+      NumberSize         = 4;
       LowHalf            = UInt64($FFFFFFFF);
 
     var
@@ -81,13 +42,17 @@ type
       FBlockCount: Integer;
       FMemory: TArray<UInt64>;
 
-    class procedure GuardArguments(const Salt: TBytes; const Parameters: TArgon2Parameters; const OutputSize: Integer); static;
-    class function LittleEndian32(const Value: UInt32): TBytes; static;
-    class function LengthPrefixed(const Value: TBytes): TBytes; static;
+    class procedure GuardArguments(const Variant: TArgon2Variant;
+                                   const Salt: TBytes;
+                                   const Parameters: TArgon2Parameters;
+                                   const OutputSize: Integer); static;
+    class function SeedInputSize(const Password, Salt, Secret, AssociatedData: TBytes): NativeInt; static;
+    class function PutLittleEndian32(const Buffer: TBytes; const Offset: NativeInt; const Value: UInt32): NativeInt; static;
+    class function PutLengthPrefixed(const Buffer: TBytes; const Offset: NativeInt; const Value: TBytes): NativeInt; static;
     class function VariableLengthHash(const Input: TBytes; const OutputSize: Integer): TBytes; static;
+    class function ChainedDigests(const Prefixed: TBytes; const OutputSize: Integer): TBytes; static;
     class procedure Permute(var A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P: UInt64); static;
     class procedure Mix(var A, B, C, D: UInt64); static; inline;
-    class function RotateRight(const Value: UInt64; const Count: Integer): UInt64; static; inline;
     class procedure PermuteBlock(var Block: TBlock); static;
     class procedure CompressBlocks(const Left, Right: TBlock; var Target: TBlock); static;
 
@@ -120,8 +85,8 @@ type
     /// <param name="Secret">Optional secret value K of RFC 9106 (a pepper); may be empty.</param>
     /// <param name="AssociatedData">Optional associated data X of RFC 9106; may be empty.</param>
     /// <returns>OutputSize bytes.</returns>
-    /// <exception cref="ECrypto4DArgumentError">The salt is too short, the parameters are outside the limits of
-    ///   RFC 9106 or the output is shorter than 4 bytes.</exception>
+    /// <exception cref="ECrypto4DArgumentError">The variant is unknown, the salt is too short, the parameters are
+    ///   outside the limits of RFC 9106 or the output is shorter than 4 bytes.</exception>
     /// <exception cref="EOutOfMemory">The memory that Parameters asks for could not be allocated.</exception>
     class function Derive(const Variant: TArgon2Variant;
                           const Password, Salt: TBytes;
@@ -140,33 +105,11 @@ uses
   Crypto4D.Blake2b;
 
 resourcestring
-  SaltTooShort      = 'An Argon2 salt must be at least %d bytes, but this one is %d bytes';
-  OutputTooShort    = 'An Argon2 output must be at least %d bytes, but %d bytes were asked for';
+  SaltTooShort       = 'An Argon2 salt must be at least %d bytes, but this one is %d bytes';
+  OutputTooShort     = 'An Argon2 output must be at least %d bytes, but %d bytes were asked for';
   UnsupportedVariant = 'Unsupported Argon2 variant: %d';
-  InvalidParameters = 'Argon2 needs at least 1 pass, from 1 up to %d lanes and at least %d KiB of memory per lane, ' +
-                      'but got m=%d, t=%d, p=%d';
-
-class function TArgon2Parameters.Create(const MemoryKiB, Passes, Parallelism: Integer): TArgon2Parameters;
-begin
-  Result.MemoryKiB   := MemoryKiB;
-  Result.Passes      := Passes;
-  Result.Parallelism := Parallelism;
-end;
-
-class function TArgon2Parameters.Recommended: TArgon2Parameters;
-begin
-  Result := Create(RecommendedMemoryKiB, RecommendedPasses, 1);
-end;
-
-function TArgon2Parameters.IsValid: Boolean;
-begin
-  const HasValidLanes = ((Parallelism >= 1) and (Parallelism <= MaximumParallelism));
-  if not HasValidLanes then
-    Exit(False);
-
-  const MinimumMemoryKiB = Int64(Parallelism) * MinimumMemoryPerLane;
-  Result := (Passes >= 1) and (MemoryKiB >= MinimumMemoryKiB);
-end;
+  InvalidParameters  = 'Argon2 needs at least 1 pass, from 1 up to %d lanes and at least %d KiB of memory per lane, ' +
+                       'but got m=%d, t=%d, p=%d';
 
 class function TArgon2.Derive(const Variant: TArgon2Variant;
                               const Password, Salt: TBytes;
@@ -175,7 +118,7 @@ class function TArgon2.Derive(const Variant: TArgon2Variant;
                               const Secret: TBytes;
                               const AssociatedData: TBytes): TBytes;
 begin
-  GuardArguments(Salt, Parameters, OutputSize);
+  GuardArguments(Variant, Salt, Parameters, OutputSize);
 
   const Computation = TArgon2.Create(Variant, Parameters);
   try
@@ -194,8 +137,15 @@ begin
   end;
 end;
 
-class procedure TArgon2.GuardArguments(const Salt: TBytes; const Parameters: TArgon2Parameters; const OutputSize: Integer);
+class procedure TArgon2.GuardArguments(const Variant: TArgon2Variant;
+                                       const Salt: TBytes;
+                                       const Parameters: TArgon2Parameters;
+                                       const OutputSize: Integer);
 begin
+  const IsKnownVariant = ((Variant >= Low(TArgon2Variant)) and (Variant <= High(TArgon2Variant)));
+  if not IsKnownVariant then
+    raise ECrypto4DArgumentError.CreateFmt(UnsupportedVariant, [Ord(Variant)]);
+
   const SaltSize    = Length(Salt);
   const IsSaltShort = (SaltSize < MinimumSaltSize);
   if IsSaltShort then
@@ -237,72 +187,120 @@ end;
 
 function TArgon2.SeedDigest(const Password, Salt, Secret, AssociatedData: TBytes; const Parameters: TArgon2Parameters; const OutputSize: Integer): TBytes;
 begin
-  const Input = LittleEndian32(UInt32(Parameters.Parallelism)) +
-                LittleEndian32(UInt32(OutputSize)) +
-                LittleEndian32(UInt32(Parameters.MemoryKiB)) +
-                LittleEndian32(UInt32(Parameters.Passes)) +
-                LittleEndian32(VersionNumber) +
-                LittleEndian32(UInt32(Ord(FVariant))) +
-                LengthPrefixed(Password) +
-                LengthPrefixed(Salt) +
-                LengthPrefixed(Secret) +
-                LengthPrefixed(AssociatedData);
+  const InputSize = SeedInputSize(Password, Salt, Secret, AssociatedData);
+  var Input: TBytes;
+  SetLength(Input, InputSize);
+  try
+    const VariantNumber = UInt32(Ord(FVariant));
 
-  Result := TBlake2b.Digest(Input, SeedDigestSize);
-  TByteArrays.Wipe(Input);
+    var Offset: NativeInt := 0;
+    Offset := PutLittleEndian32(Input, Offset, UInt32(Parameters.Parallelism));
+    Offset := PutLittleEndian32(Input, Offset, UInt32(OutputSize));
+    Offset := PutLittleEndian32(Input, Offset, UInt32(Parameters.MemoryKiB));
+    Offset := PutLittleEndian32(Input, Offset, UInt32(Parameters.Passes));
+    Offset := PutLittleEndian32(Input, Offset, VersionNumber);
+    Offset := PutLittleEndian32(Input, Offset, VariantNumber);
+    Offset := PutLengthPrefixed(Input, Offset, Password);
+    Offset := PutLengthPrefixed(Input, Offset, Salt);
+    Offset := PutLengthPrefixed(Input, Offset, Secret);
+    PutLengthPrefixed(Input, Offset, AssociatedData);
+
+    Result := TBlake2b.Digest(Input, SeedDigestSize);
+  finally
+    TByteArrays.Wipe(Input);
+  end;
 end;
 
-class function TArgon2.LittleEndian32(const Value: UInt32): TBytes;
+class function TArgon2.SeedInputSize(const Password, Salt, Secret, AssociatedData: TBytes): NativeInt;
 begin
-  Result := TBytes.Create(Byte(Value), Byte(Value shr 8), Byte(Value shr 16), Byte(Value shr 24));
+  const FixedSize    = (SeedNumberCount + SeedBytesCount) * NumberSize;
+  const VariableSize = Length(Password) + Length(Salt) + Length(Secret) + Length(AssociatedData);
+  Result := FixedSize + VariableSize;
 end;
 
-class function TArgon2.LengthPrefixed(const Value: TBytes): TBytes;
+class function TArgon2.PutLittleEndian32(const Buffer: TBytes; const Offset: NativeInt; const Value: UInt32): NativeInt;
 begin
-  Result := LittleEndian32(UInt32(Length(Value))) + Value;
+  Buffer[Offset]     := Byte(Value);
+  Buffer[Offset + 1] := Byte(Value shr 8);
+  Buffer[Offset + 2] := Byte(Value shr 16);
+  Buffer[Offset + 3] := Byte(Value shr 24);
+  Result := Offset + NumberSize;
+end;
+
+class function TArgon2.PutLengthPrefixed(const Buffer: TBytes; const Offset: NativeInt; const Value: TBytes): NativeInt;
+begin
+  const ValueSize   = Length(Value);
+  const ValueOffset = PutLittleEndian32(Buffer, Offset, UInt32(ValueSize));
+
+  const HasContent = (ValueSize > 0);
+  if HasContent then
+    Move(Value[0], Buffer[ValueOffset], ValueSize);
+
+  Result := ValueOffset + ValueSize;
+end;
+
+procedure TArgon2.SeedLanes(const Seed: TBytes);
+begin
+  var Input: TBytes;
+  SetLength(Input, SeedDigestSize + (2 * NumberSize));
+  try
+    Move(Seed[0], Input[0], SeedDigestSize);
+    for var Lane := 0 to FLaneCount - 1 do
+    begin
+      for var Column := 0 to LaneSeedBlockCount - 1 do
+      begin
+        const LaneOffset = PutLittleEndian32(Input, SeedDigestSize, UInt32(Column));
+        PutLittleEndian32(Input, LaneOffset, UInt32(Lane));
+
+        const Block = VariableLengthHash(Input, BytesPerBlock);
+        StoreBlock(Block, (Lane * FLaneLength) + Column);
+        TByteArrays.Wipe(Block);
+      end;
+    end;
+  finally
+    TByteArrays.Wipe(Input);
+  end;
 end;
 
 class function TArgon2.VariableLengthHash(const Input: TBytes; const OutputSize: Integer): TBytes;
 begin
-  const Prefixed = LittleEndian32(UInt32(OutputSize)) + Input;
+  const InputSize = Length(Input);
+  var Prefixed: TBytes;
+  SetLength(Prefixed, NumberSize + InputSize);
   try
+    const InputOffset = PutLittleEndian32(Prefixed, 0, UInt32(OutputSize));
+    Move(Input[0], Prefixed[InputOffset], InputSize);
+
     const FitsInOneDigest = (OutputSize <= TBlake2b.MaximumDigestSize);
     if FitsInOneDigest then
-      Exit(TBlake2b.Digest(Prefixed, OutputSize));
-
-    SetLength(Result, OutputSize);
-    var Link      := TBlake2b.Digest(Prefixed);
-    var Offset    := 0;
-    var Remaining := OutputSize;
-    while Remaining > TBlake2b.MaximumDigestSize do
-    begin
-      Move(Link[0], Result[Offset], ChainedDigestSize);
-      Inc(Offset, ChainedDigestSize);
-      Dec(Remaining, ChainedDigestSize);
-
-      const NextSize = Min(Remaining, TBlake2b.MaximumDigestSize);
-      Link := TBlake2b.Digest(Link, NextSize);
-    end;
-    Move(Link[0], Result[Offset], Remaining);
+      Result := TBlake2b.Digest(Prefixed, OutputSize)
+    else
+      Result := ChainedDigests(Prefixed, OutputSize);
   finally
     TByteArrays.Wipe(Prefixed);
   end;
 end;
 
-procedure TArgon2.SeedLanes(const Seed: TBytes);
+class function TArgon2.ChainedDigests(const Prefixed: TBytes; const OutputSize: Integer): TBytes;
 begin
-  for var Lane := 0 to FLaneCount - 1 do
+  SetLength(Result, OutputSize);
+  var Link      := TBlake2b.Digest(Prefixed);
+  var Offset    := 0;
+  var Remaining := OutputSize;
+  while Remaining > TBlake2b.MaximumDigestSize do
   begin
-    for var Column := 0 to LaneSeedBlockCount - 1 do
-    begin
-      const Input = Seed + LittleEndian32(UInt32(Column)) + LittleEndian32(UInt32(Lane));
-      const Block = VariableLengthHash(Input, BytesPerBlock);
-      StoreBlock(Block, (Lane * FLaneLength) + Column);
+    Move(Link[0], Result[Offset], ChainedDigestSize);
+    Inc(Offset, ChainedDigestSize);
+    Dec(Remaining, ChainedDigestSize);
 
-      TByteArrays.Wipe(Input);
-      TByteArrays.Wipe(Block);
-    end;
+    const NextSize = Min(Remaining, TBlake2b.MaximumDigestSize);
+    const NextLink = TBlake2b.Digest(Link, NextSize);
+    TByteArrays.Wipe(Link);
+    Link := NextLink;
   end;
+
+  Move(Link[0], Result[Offset], Remaining);
+  TByteArrays.Wipe(Link);
 end;
 
 procedure TArgon2.StoreBlock(const Bytes: TBytes; const BlockIndex: Integer);
@@ -335,8 +333,8 @@ end;
 
 procedure TArgon2.FillSegment(const Pass, Slice, Lane: Integer);
 begin
-  const IsFirstSegment = ((Pass = 0) and (Slice = 0));
-  const IsIndependent  = UsesIndependentAddressing(Pass, Slice);
+  const IsFirstSegment  = ((Pass = 0) and (Slice = 0));
+  const IsIndependent   = UsesIndependentAddressing(Pass, Slice);
   const KeepsOldContent = (Pass > 0);
 
   var Input     := Default(TBlock);
@@ -402,7 +400,7 @@ begin
     TArgon2Variant.Argon2i  : Result := True;
     TArgon2Variant.Argon2id : Result := (Pass = 0) and (Slice < (SlicesPerPass div 2));
   else
-    raise ENotSupportedException.CreateFmt(UnsupportedVariant, [Ord(FVariant)]);
+    raise ECrypto4DArgumentError.CreateFmt(UnsupportedVariant, [Ord(FVariant)]);
   end;
 end;
 
@@ -427,9 +425,10 @@ begin
   else
     AreaSize := FLaneLength - FSegmentLength;
 
+  const IsFirstOfSegment = (Index = 0);
   if IsSameLane then
     AreaSize := AreaSize + Index - 1
-  else if Index = 0 then
+  else if IsFirstOfSegment then
     AreaSize := AreaSize - 1;
 
   const Squared  = (UInt64(Selector) * UInt64(Selector)) shr 32;
@@ -529,20 +528,15 @@ end;
 class procedure TArgon2.Mix(var A, B, C, D: UInt64);
 begin
   A := A + B + (((A and LowHalf) * (B and LowHalf)) shl 1);
-  D := RotateRight(D xor A, 32);
+  D := TBits64.RotateRight(D xor A, 32);
   C := C + D + (((C and LowHalf) * (D and LowHalf)) shl 1);
-  B := RotateRight(B xor C, 24);
+  B := TBits64.RotateRight(B xor C, 24);
   A := A + B + (((A and LowHalf) * (B and LowHalf)) shl 1);
-  D := RotateRight(D xor A, 16);
+  D := TBits64.RotateRight(D xor A, 16);
   C := C + D + (((C and LowHalf) * (D and LowHalf)) shl 1);
-  B := RotateRight(B xor C, 63);
+  B := TBits64.RotateRight(B xor C, 63);
 end;
 {$IFDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS ON}{$UNDEF CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$ENDIF}
-
-class function TArgon2.RotateRight(const Value: UInt64; const Count: Integer): UInt64;
-begin
-  Result := (Value shr Count) or (Value shl (64 - Count));
-end;
 
 function TArgon2.FinalBlock: TBytes;
 begin

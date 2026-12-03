@@ -104,6 +104,15 @@
         <DCCReference Include="..\src\Crypto4D.Pbkdf2.pas"/>
         <DCCReference Include="..\src\Crypto4D.UnpaddedBase64.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordHash.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Bits64.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Argon2.Variant.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Argon2.Parameters.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Limits.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Verification.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Fields.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Argon2.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Bcrypt.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Pbkdf2.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

@@ -6,6 +6,8 @@ uses
   System.SysUtils,
   System.JSON,
   DUnitX.TestFramework,
+  Crypto4D.Argon2.Variant,
+  Crypto4D.Argon2.Parameters,
   Crypto4D.Argon2;
 
 type
@@ -13,13 +15,16 @@ type
   TArgon2Tests = class
   private
     const
-      CrossCheckFile  = 'python-crosscheck/argon2.json';
-      CrossCheckTotal = 186;
-      RfcMemoryKiB    = 32;
-      RfcPasses       = 3;
-      RfcParallelism  = 4;
-      RfcOutputSize   = 32;
+      CrossCheckFile   = 'python-crosscheck/argon2.json';
+      CrossCheckTotal  = 186;
+      RfcMemoryKiB     = 32;
+      RfcPasses        = 3;
+      RfcParallelism   = 4;
+      RfcOutputSize    = 32;
       HexDigitsPerByte = 2;
+      ScannedPassword  = 'a password that only this test uses';
+      LongOutputSize   = 128;
+      ChainedPartSize  = 32;
 
     function Filled(const Value: Byte; const Count: Integer): TBytes;
     function VariantOf(const Name: string): TArgon2Variant;
@@ -71,13 +76,23 @@ type
 
     [Test]
     procedure Recommended_Always_Is19MiBTwoPassesOneLane;
+
+    [Test]
+    procedure Derive_UnknownVariant_RaisesArgumentError;
+
+    [Test]
+    procedure Derive_AnyPassword_FreesNoCopyOfThePassword;
+
+    [Test]
+    procedure Derive_OutputLongerThanOneDigest_FreesNoChainValue;
   end;
 
 implementation
 
 uses
   Crypto4D.Errors,
-  Crypto4D.TestSupport;
+  Crypto4D.TestSupport,
+  Crypto4D.FreedMemoryScanner;
 
 function TArgon2Tests.Filled(const Value: Byte; const Count: Integer): TBytes;
 begin
@@ -216,6 +231,56 @@ begin
   Assert.AreEqual(19456, Parameters.MemoryKiB);
   Assert.AreEqual(2, Parameters.Passes);
   Assert.AreEqual(1, Parameters.Parallelism);
+end;
+
+procedure TArgon2Tests.Derive_UnknownVariant_RaisesArgumentError;
+begin
+  const UnknownVariant = TArgon2Variant(3);
+
+  Assert.WillRaise(
+    procedure
+    begin
+      TArgon2.Derive(UnknownVariant, Filled(1, 10), Filled(2, 16), SmallestParameters, 32);
+    end,
+    ECrypto4DArgumentError);
+end;
+
+procedure TArgon2Tests.Derive_AnyPassword_FreesNoCopyOfThePassword;
+begin
+  const Password   = TEncoding.UTF8.GetBytes(ScannedPassword);
+  const Salt       = Filled(2, 16);
+  const Parameters = SmallestParameters;
+  var Derived: TBytes;
+
+  const Leaks = TFreedMemoryScanner.CountFreedBlocksHolding(Password,
+    procedure
+    begin
+      Derived := TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, Parameters, 32);
+    end);
+
+  Assert.AreEqual(0, Leaks);
+  Assert.AreEqual<NativeInt>(32, Length(Derived));
+end;
+
+procedure TArgon2Tests.Derive_OutputLongerThanOneDigest_FreesNoChainValue;
+begin
+  const Password   = TEncoding.UTF8.GetBytes(ScannedPassword);
+  const Salt       = Filled(2, 16);
+  const Parameters = SmallestParameters;
+  const Expected   = TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, Parameters, LongOutputSize);
+  const FirstLink  = Copy(Expected, 0, ChainedPartSize);
+  var Derived: TBytes;
+
+  const Leaks = TFreedMemoryScanner.CountFreedBlocksHolding(FirstLink,
+    procedure
+    begin
+      Derived := TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, Parameters, LongOutputSize);
+    end);
+
+  const ExpectedHex = TTestSupport.BytesToHex(Expected);
+  const DerivedHex  = TTestSupport.BytesToHex(Derived);
+  Assert.AreEqual(0, Leaks);
+  Assert.AreEqual(ExpectedHex, DerivedHex);
 end;
 
 end.

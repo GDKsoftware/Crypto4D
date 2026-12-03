@@ -5,6 +5,7 @@ interface
 uses
   System.SysUtils,
   System.JSON,
+  System.Hash,
   DUnitX.TestFramework;
 
 type
@@ -19,6 +20,10 @@ type
       HexDigitsPerByte = 2;
       PasswordName     = 'password';
       SaltName         = 'salt';
+      ScannedPassword  = 'a password that only this test uses';
+      ScannedSalt      = 'salt of the scan';
+      DigestSize       = 32;
+      LongPasswordSize = 65;
 
   public
     [Test]
@@ -36,6 +41,12 @@ type
     [TestCase('Zero', '0')]
     [TestCase('Negative', '-1')]
     procedure Derive_OutputShorterThanOneByte_RaisesArgumentError(const OutputSize: Integer);
+
+    [Test]
+    procedure Derive_SeveralIterations_FreesNoChainValue;
+
+    [Test]
+    procedure Derive_PasswordLongerThanABlock_FreesNoCopyOfPasswordOrItsDigest;
   end;
 
 implementation
@@ -43,7 +54,8 @@ implementation
 uses
   Crypto4D.Errors,
   Crypto4D.Pbkdf2,
-  Crypto4D.TestSupport;
+  Crypto4D.TestSupport,
+  Crypto4D.FreedMemoryScanner;
 
 procedure TPbkdf2HmacSha256Tests.Derive_WycheproofVectors_MatchAll;
 begin
@@ -122,6 +134,45 @@ begin
       TPbkdf2HmacSha256.Derive(nil, nil, 1, OutputSize);
     end,
     ECrypto4DArgumentError);
+end;
+
+procedure TPbkdf2HmacSha256Tests.Derive_SeveralIterations_FreesNoChainValue;
+begin
+  const Password  = TEncoding.UTF8.GetBytes(ScannedPassword);
+  const Salt      = TEncoding.UTF8.GetBytes(ScannedSalt);
+  const FirstLink = TPbkdf2HmacSha256.Derive(Password, Salt, 1, DigestSize);
+  var Derived: TBytes;
+
+  const Leaks = TFreedMemoryScanner.CountFreedBlocksHolding(FirstLink,
+    procedure
+    begin
+      Derived := TPbkdf2HmacSha256.Derive(Password, Salt, 3, DigestSize);
+    end);
+
+  Assert.AreEqual(0, Leaks);
+  Assert.AreEqual<NativeInt>(DigestSize, Length(Derived));
+end;
+
+procedure TPbkdf2HmacSha256Tests.Derive_PasswordLongerThanABlock_FreesNoCopyOfPasswordOrItsDigest;
+begin
+  const LongPassword = StringOfChar('p', LongPasswordSize);
+  const Password     = TEncoding.UTF8.GetBytes(LongPassword);
+  const Salt         = TEncoding.UTF8.GetBytes(ScannedSalt);
+  var Hasher         := THashSHA2.Create;
+  Hasher.Update(Password);
+  const PasswordDigest = Hasher.HashAsBytes;
+  var Derived: TBytes;
+
+  const DerivePassword: TProc =
+    procedure
+    begin
+      Derived := TPbkdf2HmacSha256.Derive(Password, Salt, 2, DigestSize);
+    end;
+  const PasswordLeaks = TFreedMemoryScanner.CountFreedBlocksHolding(Password, DerivePassword);
+  const DigestLeaks   = TFreedMemoryScanner.CountFreedBlocksHolding(PasswordDigest, DerivePassword);
+
+  Assert.AreEqual(0, PasswordLeaks, 'password');
+  Assert.AreEqual(0, DigestLeaks, 'digest of the password');
 end;
 
 end.

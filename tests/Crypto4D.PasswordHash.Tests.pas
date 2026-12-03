@@ -6,7 +6,9 @@ uses
   System.SysUtils,
   System.JSON,
   DUnitX.TestFramework,
-  Crypto4D.Argon2;
+  Crypto4D.Argon2.Parameters,
+  Crypto4D.PasswordHash.Limits,
+  Crypto4D.PasswordHash.Verification;
 
 type
   [TestFixture]
@@ -28,8 +30,15 @@ type
       SmallArgon2Password   = 'a';
       LongBcryptHash        = '$2a$05$abcdefghijklmnopqrstuu5s2v8.iXieOjg/.AySBTTZIIVFJeBui';
       First72Characters     = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+      Argon2CostPrefix      = 'Argon2';
+      Argon2MemoryCost      = 'Argon2Memory';
+      Argon2PassesCost      = 'Argon2Passes';
+      Argon2ParallelismCost = 'Argon2Parallelism';
+      BcryptCost            = 'BcryptCost';
 
     function SmallParameters: TArgon2Parameters;
+    function StoredHashFor(const Cost: string): string;
+    function LimitsAround(const Cost: string; const Offset: Integer): TPasswordHashLimits;
     function IsAscii(const Bytes: TBytes): Boolean;
     procedure CheckStrings(const FileName: string; const ExpectedTotal: Integer);
 
@@ -159,6 +168,49 @@ type
 
     [Test]
     procedure NeedsRehash_OwnParameters_ComparesWithThose;
+
+    [Test]
+    procedure TryVerify_RightPassword_ReturnsTrueWithMatch;
+
+    [Test]
+    procedure TryVerify_WrongPassword_ReturnsFalseWithMismatch;
+
+    [Test]
+    procedure TryVerify_MalformedHash_ReturnsFalseWithUnsupported;
+
+    [Test]
+    [TestCase('BcryptCost', '$2b$17$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW')]
+    [TestCase('Argon2Memory', '$argon2id$v=19$m=1048577;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
+    [TestCase('Argon2MemoryLargest', '$argon2id$v=19$m=2147483647;t=1;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
+    [TestCase('Argon2Passes', '$argon2id$v=19$m=8;t=11;p=1$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
+    [TestCase('Argon2Parallelism', '$argon2id$v=19$m=136;t=1;p=17$YSaCcwco8fwHwp2By4cCBg$QRSbvTtC17hlOJkrPP0vGRAx0jM3FR7QZYwGBUHgzUo')]
+    [TestCase('Pbkdf2Iterations', '$pbkdf2-sha256$i=10000001;l=32$AAECAwQFBgcICQoLDA0ODw$AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')]
+    procedure TryVerify_CostAboveStandardLimits_ReturnsExceedsLimits(const StoredHash: string);
+
+    [Test]
+    [TestCase('Argon2Memory', 'Argon2Memory')]
+    [TestCase('Argon2Passes', 'Argon2Passes')]
+    [TestCase('Argon2Parallelism', 'Argon2Parallelism')]
+    [TestCase('BcryptCost', 'BcryptCost')]
+    [TestCase('Pbkdf2Iterations', 'Pbkdf2Iterations')]
+    procedure TryVerify_CostExactlyAtOwnLimit_ReturnsMatch(const Cost: string);
+
+    [Test]
+    [TestCase('Argon2Memory', 'Argon2Memory')]
+    [TestCase('Argon2Passes', 'Argon2Passes')]
+    [TestCase('Argon2Parallelism', 'Argon2Parallelism')]
+    [TestCase('BcryptCost', 'BcryptCost')]
+    [TestCase('Pbkdf2Iterations', 'Pbkdf2Iterations')]
+    procedure TryVerify_CostOneAboveOwnLimit_ReturnsExceedsLimits(const Cost: string);
+
+    [Test]
+    procedure Verify_CostAboveOwnLimit_ReturnsFalse;
+
+    [Test]
+    [TestCase('Argon2id', 'Argon2Memory')]
+    [TestCase('Bcrypt', 'BcryptCost')]
+    [TestCase('Pbkdf2', 'Pbkdf2Iterations')]
+    procedure HashAndVerify_EachAlgorithm_FreesNoCopyOfThePassword(const Cost: string);
   end;
 
 implementation
@@ -166,7 +218,8 @@ implementation
 uses
   Crypto4D.Errors,
   Crypto4D.PasswordHash,
-  Crypto4D.TestSupport;
+  Crypto4D.TestSupport,
+  Crypto4D.FreedMemoryScanner;
 
 function TPasswordHashTests.SmallParameters: TArgon2Parameters;
 begin
@@ -471,6 +524,134 @@ begin
 
   Assert.IsFalse(IsWeakerThanItself, 'same parameters');
   Assert.IsTrue(IsWeakerThanMoreMemory, 'more memory wanted');
+end;
+
+function TPasswordHashTests.StoredHashFor(const Cost: string): string;
+begin
+  const IsArgon2 = Cost.StartsWith(Argon2CostPrefix);
+  const IsBcrypt = (Cost = BcryptCost);
+  if IsArgon2 then
+    Result := TPasswordHash.HashArgon2id(Password, SmallParameters)
+  else if IsBcrypt then
+    Result := TPasswordHash.HashBcrypt(Password, LowestBcryptCost)
+  else
+    Result := TPasswordHash.HashPbkdf2Sha256(Password, FewIterations);
+end;
+
+function TPasswordHashTests.LimitsAround(const Cost: string; const Offset: Integer): TPasswordHashLimits;
+begin
+  Result := TPasswordHashLimits.Standard;
+
+  const Small               = SmallParameters;
+  const IsArgon2Memory      = (Cost = Argon2MemoryCost);
+  const IsArgon2Passes      = (Cost = Argon2PassesCost);
+  const IsArgon2Parallelism = (Cost = Argon2ParallelismCost);
+  const IsBcrypt            = (Cost = BcryptCost);
+  if IsArgon2Memory then
+    Result.MaximumArgon2MemoryKiB := Small.MemoryKiB + Offset
+  else if IsArgon2Passes then
+    Result.MaximumArgon2Passes := Small.Passes + Offset
+  else if IsArgon2Parallelism then
+    Result.MaximumArgon2Parallelism := Small.Parallelism + Offset
+  else if IsBcrypt then
+    Result.MaximumBcryptCost := LowestBcryptCost + Offset
+  else
+    Result.MaximumPbkdf2Iterations := FewIterations + Offset;
+end;
+
+procedure TPasswordHashTests.TryVerify_RightPassword_ReturnsTrueWithMatch;
+begin
+  const StoredHash = TPasswordHash.HashArgon2id(Password, SmallParameters);
+
+  var Outcome: TPasswordVerification;
+  const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Outcome);
+
+  Assert.IsTrue(IsMatch);
+  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Match, Outcome);
+end;
+
+procedure TPasswordHashTests.TryVerify_WrongPassword_ReturnsFalseWithMismatch;
+begin
+  const StoredHash = TPasswordHash.HashArgon2id(Password, SmallParameters);
+
+  var Outcome: TPasswordVerification;
+  const IsMatch = TPasswordHash.TryVerify(OtherPassword, StoredHash, Outcome);
+
+  Assert.IsFalse(IsMatch);
+  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Mismatch, Outcome);
+end;
+
+procedure TPasswordHashTests.TryVerify_MalformedHash_ReturnsFalseWithUnsupported;
+begin
+  const Damaged = SmallArgon2Hash.Replace('v=19', 'v=16');
+
+  var Outcome: TPasswordVerification;
+  const IsMatch = TPasswordHash.TryVerify(SmallArgon2Password, Damaged, Outcome);
+
+  Assert.IsFalse(IsMatch);
+  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Unsupported, Outcome);
+end;
+
+procedure TPasswordHashTests.TryVerify_CostAboveStandardLimits_ReturnsExceedsLimits(const StoredHash: string);
+begin
+  const WithCommas = StoredHash.Replace(';', ',');
+
+  var Outcome: TPasswordVerification;
+  const IsMatch = TPasswordHash.TryVerify(SmallArgon2Password, WithCommas, Outcome);
+
+  Assert.IsFalse(IsMatch);
+  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.ExceedsLimits, Outcome);
+end;
+
+procedure TPasswordHashTests.TryVerify_CostExactlyAtOwnLimit_ReturnsMatch(const Cost: string);
+begin
+  const StoredHash = StoredHashFor(Cost);
+  const Limits     = LimitsAround(Cost, 0);
+
+  var Outcome: TPasswordVerification;
+  const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Limits, Outcome);
+
+  Assert.IsTrue(IsMatch);
+  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.Match, Outcome);
+end;
+
+procedure TPasswordHashTests.TryVerify_CostOneAboveOwnLimit_ReturnsExceedsLimits(const Cost: string);
+begin
+  const StoredHash = StoredHashFor(Cost);
+  const Limits     = LimitsAround(Cost, -1);
+
+  var Outcome: TPasswordVerification;
+  const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Limits, Outcome);
+
+  Assert.IsFalse(IsMatch);
+  Assert.AreEqual<TPasswordVerification>(TPasswordVerification.ExceedsLimits, Outcome);
+end;
+
+procedure TPasswordHashTests.Verify_CostAboveOwnLimit_ReturnsFalse;
+begin
+  const StoredHash = StoredHashFor(BcryptCost);
+  const Limits     = LimitsAround(BcryptCost, -1);
+
+  const IsMatch = TPasswordHash.Verify(Password, StoredHash, Limits);
+
+  Assert.IsFalse(IsMatch);
+end;
+
+procedure TPasswordHashTests.HashAndVerify_EachAlgorithm_FreesNoCopyOfThePassword(const Cost: string);
+begin
+  const PasswordBytes = TEncoding.UTF8.GetBytes(Password);
+  var StoredHash: string;
+  var IsMatch := False;
+
+  const Leaks = TFreedMemoryScanner.CountFreedBlocksHolding(PasswordBytes,
+    procedure
+    begin
+      StoredHash := StoredHashFor(Cost);
+      IsMatch    := TPasswordHash.Verify(Password, StoredHash);
+    end);
+
+  Assert.AreEqual(0, Leaks);
+  Assert.IsTrue(IsMatch);
 end;
 
 end.

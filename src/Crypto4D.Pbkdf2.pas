@@ -27,6 +27,7 @@ type
     class function BlockKey(const Password: TBytes): TBytes; static;
     class function PaddedKey(const Key: TBytes; const PadByte: Byte): TBytes; static;
     class function BigEndian32(const Value: UInt32): TBytes; static;
+    class procedure WipeState(var State: THashSHA2); static;
 
     constructor Create(const Password: TBytes);
     function Mac(const First, Second: TBytes): TBytes;
@@ -116,11 +117,15 @@ class function TPbkdf2HmacSha256.BlockKey(const Password: TBytes): TBytes;
 begin
   const FitsInBlock = (Length(Password) <= HashBlockSize);
   if FitsInBlock then
-    Exit(Copy(Password));
+  begin
+    const PasswordCopy = Copy(Password);
+    Exit(PasswordCopy);
+  end;
 
   var Hasher := THashSHA2.Create;
   Hasher.Update(Password);
   Result := Hasher.HashAsBytes;
+  WipeState(Hasher);
 end;
 
 class function TPbkdf2HmacSha256.PaddedKey(const Key: TBytes; const PadByte: Byte): TBytes;
@@ -145,7 +150,9 @@ begin
 
   for var Iteration := 2 to Iterations do
   begin
-    Link := Mac(Link, nil);
+    const NextLink = Mac(Link, nil);
+    TByteArrays.Wipe(Link);
+    Link := NextLink;
     for var Index := 0 to DigestSize - 1 do
     begin
       Result[Index] := Result[Index] xor Link[Index];
@@ -165,8 +172,9 @@ begin
   Outer.Update(InnerDigest);
   Result := Outer.HashAsBytes;
 
-  Inner := Default(THashSHA2);
-  Outer := Default(THashSHA2);
+  TByteArrays.Wipe(InnerDigest);
+  WipeState(Inner);
+  WipeState(Outer);
 end;
 
 class function TPbkdf2HmacSha256.BigEndian32(const Value: UInt32): TBytes;
@@ -174,10 +182,15 @@ begin
   Result := TBytes.Create(Byte(Value shr 24), Byte(Value shr 16), Byte(Value shr 8), Byte(Value));
 end;
 
+class procedure TPbkdf2HmacSha256.WipeState(var State: THashSHA2);
+begin
+  FillChar(State, SizeOf(State), 0);
+end;
+
 procedure TPbkdf2HmacSha256.Wipe;
 begin
-  FInnerStart := Default(THashSHA2);
-  FOuterStart := Default(THashSHA2);
+  WipeState(FInnerStart);
+  WipeState(FOuterStart);
 end;
 
 end.
