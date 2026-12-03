@@ -23,6 +23,11 @@ type
   /// </summary>
   ECrypto4DArithmeticError = class(ECrypto4DError);
 
+  /// <summary>
+  ///   Raised when the operating system cannot deliver random bytes for a key, a nonce or a salt.
+  /// </summary>
+  ECrypto4DRandomError = class(ECrypto4DError);
+
 implementation
 
 end.

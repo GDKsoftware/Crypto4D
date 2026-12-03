@@ -1,0 +1,97 @@
+unit Crypto4D.Random.Tests;
+
+interface
+
+uses
+  System.SysUtils,
+  DUnitX.TestFramework;
+
+type
+  [TestFixture]
+  TCryptoRandomTests = class
+  private
+    const
+      ManyBytes   = 100000;
+      ByteValues  = 256;
+      LowestCount = 200;
+      HighestCount = 600;
+
+  public
+    [Test]
+    [TestCase('One', '1')]
+    [TestCase('Nonce', '12')]
+    [TestCase('Key', '32')]
+    [TestCase('Large', '100000')]
+    procedure Bytes_AnyCount_ReturnsThatManyBytes(const Count: Integer);
+
+    [Test]
+    procedure Bytes_ZeroCount_ReturnsEmptyArray;
+
+    [Test]
+    procedure Bytes_NegativeCount_RaisesArgumentError;
+
+    [Test]
+    procedure Bytes_TwoCalls_ReturnDifferentBytes;
+
+    [Test]
+    procedure Bytes_ManyBytes_UsesEveryByteValueAboutEquallyOften;
+  end;
+
+implementation
+
+uses
+  Crypto4D.Errors,
+  Crypto4D.Random,
+  Crypto4D.TestSupport;
+
+procedure TCryptoRandomTests.Bytes_AnyCount_ReturnsThatManyBytes(const Count: Integer);
+begin
+  const Actual = TCryptoRandom.Bytes(Count);
+
+  Assert.AreEqual<NativeInt>(Count, Length(Actual));
+end;
+
+procedure TCryptoRandomTests.Bytes_ZeroCount_ReturnsEmptyArray;
+begin
+  const Actual = TCryptoRandom.Bytes(0);
+
+  Assert.AreEqual<NativeInt>(0, Length(Actual));
+end;
+
+procedure TCryptoRandomTests.Bytes_NegativeCount_RaisesArgumentError;
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      TCryptoRandom.Bytes(-1);
+    end,
+    ECrypto4DArgumentError);
+end;
+
+procedure TCryptoRandomTests.Bytes_TwoCalls_ReturnDifferentBytes;
+begin
+  const First  = TCryptoRandom.Bytes(32);
+  const Second = TCryptoRandom.Bytes(32);
+
+  Assert.AreNotEqual(TTestSupport.BytesToHex(First), TTestSupport.BytesToHex(Second));
+end;
+
+procedure TCryptoRandomTests.Bytes_ManyBytes_UsesEveryByteValueAboutEquallyOften;
+begin
+  const Sample = TCryptoRandom.Bytes(ManyBytes);
+
+  var Counts: array [Byte] of Integer;
+  FillChar(Counts, SizeOf(Counts), 0);
+  for var Value in Sample do
+  begin
+    Inc(Counts[Value]);
+  end;
+
+  for var Value := Low(Byte) to High(Byte) do
+  begin
+    const IsPlausible = ((Counts[Value] >= LowestCount) and (Counts[Value] <= HighestCount));
+    Assert.IsTrue(IsPlausible, Format('byte value %d occurs %d times', [Value, Counts[Value]]));
+  end;
+end;
+
+end.

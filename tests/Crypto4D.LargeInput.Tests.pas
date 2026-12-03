@@ -27,6 +27,14 @@ type
       Sha256OfFourGiBPlusOne = 'd6cba2fb80a815340cd82d98754730a8e86af2d14a136d3b20bbc1e13ece5c11';
       Sha512OfFourGiBPlusOne = '21d2c186400ef41842a08473de6bc76fda12ae93b3984ff0ceaad66c508d26f0' +
                                '8d827e2a4f6e2b7f0b75bf22be354fe37d5fd9fda1f27d688d24c70b9b9f698b';
+      GcmKey                 = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
+      GcmNonce               = '0102030405060708090a0b0c';
+      GcmAssociatedData      = 'large';
+      GcmZeroCount           = 536870917;
+      GcmEdgeSize            = 8;
+      GcmFirstBytes          = '05ea5ad5ec94f086';
+      GcmLastBytes           = '4b0bdfc7add572eb';
+      GcmTag                 = '069b6197be40c6e35ce535dca49fdc00';
 
     {$IFDEF CPU64BITS}
     function ZerosFollowedByOne(const ZeroCount: Int64): TBytes;
@@ -53,6 +61,9 @@ type
 
     [Test]
     procedure TryRead_ContentOfTwoGiB_ReturnsFalse;
+
+    [Test]
+    procedure Seal_ZerosOfMoreThanTwoToTheThirtyTwoBits_MatchesOpenSsl;
     {$ENDIF}
   end;
 
@@ -64,6 +75,7 @@ uses
   Crypto4D.Hash,
   Crypto4D.Rsa,
   Crypto4D.Der,
+  Crypto4D.AesGcm,
   Crypto4D.TestSupport;
 
 procedure TLargeInputTests.BitLength_ValueOfTwoToTheThirtyOneBits_IsTwoToTheThirtyOne;
@@ -130,6 +142,24 @@ begin
   const IsRead = Reader.TryRead(Element);
 
   Assert.IsFalse(IsRead);
+end;
+
+procedure TLargeInputTests.Seal_ZerosOfMoreThanTwoToTheThirtyTwoBits_MatchesOpenSsl;
+begin
+  const Key            = TTestSupport.HexToBytes(GcmKey);
+  const Nonce          = TTestSupport.HexToBytes(GcmNonce);
+  const AssociatedData = TEncoding.ASCII.GetBytes(GcmAssociatedData);
+  var Plaintext: TBytes;
+  SetLength(Plaintext, GcmZeroCount);
+
+  const Sealed     = TAesGcm.Seal(Key, Nonce, Plaintext, AssociatedData);
+  const FirstBytes = Copy(Sealed, 0, GcmEdgeSize);
+  const LastBytes  = Copy(Sealed, GcmZeroCount - GcmEdgeSize, GcmEdgeSize);
+  const Tag        = Copy(Sealed, GcmZeroCount, TAesGcm.TagSize);
+
+  Assert.AreEqual(GcmFirstBytes, TTestSupport.BytesToHex(FirstBytes), 'first bytes of the ciphertext');
+  Assert.AreEqual(GcmLastBytes, TTestSupport.BytesToHex(LastBytes), 'last bytes of the ciphertext');
+  Assert.AreEqual(GcmTag, TTestSupport.BytesToHex(Tag), 'tag');
 end;
 
 function TLargeInputTests.ZerosFollowedByOne(const ZeroCount: Int64): TBytes;

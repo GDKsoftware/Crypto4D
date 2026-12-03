@@ -25,7 +25,7 @@ package Crypto4D;
 {$IMAGEBASE $400000}
 {$DEFINE RELEASE}
 {$ENDIF IMPLICITBUILDING}
-{$DESCRIPTION 'Crypto4D signature verification'}
+{$DESCRIPTION 'Crypto4D signature verification, AES-GCM and password hashing'}
 {$LIBSUFFIX AUTO}
 {$RUNONLY}
 {$IMPLICITBUILD OFF}
@@ -45,6 +45,18 @@ contains
   Crypto4D.Rsa in '..\src\Crypto4D.Rsa.pas',
   Crypto4D.Edwards25519 in '..\src\Crypto4D.Edwards25519.pas',
   Crypto4D.Ed25519 in '..\src\Crypto4D.Ed25519.pas',
-  Crypto4D.X509 in '..\src\Crypto4D.X509.pas';
+  Crypto4D.X509 in '..\src\Crypto4D.X509.pas',
+  Crypto4D.Random in '..\src\Crypto4D.Random.pas',
+  Crypto4D.Aes in '..\src\Crypto4D.Aes.pas',
+  Crypto4D.Ghash in '..\src\Crypto4D.Ghash.pas',
+  Crypto4D.AesGcm in '..\src\Crypto4D.AesGcm.pas',
+  Crypto4D.Encryption in '..\src\Crypto4D.Encryption.pas',
+  Crypto4D.Blake2b in '..\src\Crypto4D.Blake2b.pas',
+  Crypto4D.Argon2 in '..\src\Crypto4D.Argon2.pas',
+  Crypto4D.BlowfishTables in '..\src\Crypto4D.BlowfishTables.pas',
+  Crypto4D.Bcrypt in '..\src\Crypto4D.Bcrypt.pas',
+  Crypto4D.Pbkdf2 in '..\src\Crypto4D.Pbkdf2.pas',
+  Crypto4D.UnpaddedBase64 in '..\src\Crypto4D.UnpaddedBase64.pas',
+  Crypto4D.PasswordHash in '..\src\Crypto4D.PasswordHash.pas';
 
 end.

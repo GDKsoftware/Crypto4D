@@ -6,7 +6,9 @@ Report a vulnerability through GitHub private vulnerability reporting: open the 
 repository and choose "Report a vulnerability". Do not open a public issue for it.
 
 Say which function is affected and include the input that shows the problem: the public key, the message
-and the signature, or the certificate.
+and the signature, or the certificate. For encryption and password hashing that is the key, the nonce and
+the message, or the password and the hash string. Make those up for the report; do not send a key or a
+password that is in use.
 
 ## Supported versions
 
