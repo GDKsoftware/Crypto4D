@@ -49,6 +49,9 @@ type
 
     [Test]
     procedure TryDecode_EveryCharacter_AcceptsExactlyTheAlphabet;
+
+    [Test]
+    procedure Encode_EveryValue_GivesTheCharacterAtThatPosition;
   end;
 
 implementation
@@ -152,6 +155,27 @@ begin
       var IsRight        := (IsDecoded = ShouldDecode);
       if IsDecoded and ShouldDecode then
         IsRight := (Decoded[0] shr 2 = Expected);
+      if not IsRight then
+        Inc(Mismatches);
+    end;
+  end;
+
+  Assert.AreEqual(0, Mismatches);
+end;
+
+procedure TUnpaddedBase64Tests.Encode_EveryValue_GivesTheCharacterAtThatPosition;
+begin
+  var Mismatches := 0;
+  for var Alphabet in [TUnpaddedBase64.StandardAlphabet, TUnpaddedBase64.BcryptAlphabet] do
+  begin
+    for var Value := 0 to 63 do
+    begin
+      const Bytes    = TBytes.Create(Byte(Value shl 2));
+      const Expected = Alphabet[Value + 1] + Alphabet[1];
+
+      const Encoded = TUnpaddedBase64.Encode(Bytes, Alphabet);
+
+      const IsRight = (Encoded = Expected);
       if not IsRight then
         Inc(Mismatches);
     end;

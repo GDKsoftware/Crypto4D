@@ -18,8 +18,9 @@ type
       CharacterMask    = $3F;
       NotFoundFlag     = $100;
 
+    class function CharacterOf(const Value: UInt32; const Alphabet: string): Char; static;
     class function ValueOf(const Character: Char; const Alphabet: string): UInt32; static;
-    class function EqualMask(const Left, Right: Char): UInt32; static;
+    class function EqualMask(const Left, Right: UInt32): UInt32; static;
 
   public
     const
@@ -33,6 +34,8 @@ type
     /// </summary>
     /// <param name="Bytes">Bytes to encode; may be empty.</param>
     /// <param name="Alphabet">The 64 characters that stand for the values 0 up to 63.</param>
+    /// <remarks>Each value is compared with every position of the alphabet, with masks and without a branch
+    ///   or an index that depends on the bytes, so the time depends on the number of bytes only.</remarks>
     class function Encode(const Bytes: TBytes; const Alphabet: string): string; static;
 
     /// <summary>
@@ -63,18 +66,36 @@ begin
       while BitCount >= BitsPerCharacter do
       begin
         Dec(BitCount, BitsPerCharacter);
-        Builder.Append(Alphabet[((Buffer shr BitCount) and CharacterMask) + 1]);
+        const Character = CharacterOf((Buffer shr BitCount) and CharacterMask, Alphabet);
+        Builder.Append(Character);
       end;
     end;
 
     const HasLeftover = (BitCount > 0);
     if HasLeftover then
-      Builder.Append(Alphabet[((Buffer shl (BitsPerCharacter - BitCount)) and CharacterMask) + 1]);
+    begin
+      const LastCharacter = CharacterOf((Buffer shl (BitsPerCharacter - BitCount)) and CharacterMask, Alphabet);
+      Builder.Append(LastCharacter);
+    end;
 
     Result := Builder.ToString;
   finally
     Builder.Free;
   end;
+end;
+
+class function TUnpaddedBase64.CharacterOf(const Value: UInt32; const Alphabet: string): Char;
+begin
+  var Code: UInt32 := 0;
+  for var Index := 1 to Length(Alphabet) do
+  begin
+    const Position  = UInt32(Index - 1);
+    const Mask      = EqualMask(Position, Value);
+    const Candidate = UInt32(Ord(Alphabet[Index]));
+    Code := Code or (Mask and Candidate);
+  end;
+
+  Result := Char(Code);
 end;
 
 class function TUnpaddedBase64.TryDecode(const Text, Alphabet: string; out Bytes: TBytes): Boolean;
@@ -121,9 +142,11 @@ class function TUnpaddedBase64.ValueOf(const Character: Char; const Alphabet: st
 begin
   var Value: UInt32 := 0;
   var Found: UInt32 := 0;
+  const CharacterCode = UInt32(Ord(Character));
   for var Index := 1 to Length(Alphabet) do
   begin
-    const Mask = EqualMask(Alphabet[Index], Character);
+    const Candidate = UInt32(Ord(Alphabet[Index]));
+    const Mask      = EqualMask(Candidate, CharacterCode);
     Value := Value or (Mask and UInt32(Index - 1));
     Found := Found or Mask;
   end;
@@ -132,9 +155,9 @@ begin
 end;
 
 {$IFOPT Q+}{$DEFINE CRYPTO4D_RESTORE_OVERFLOWCHECKS}{$OVERFLOWCHECKS OFF}{$ENDIF}
-class function TUnpaddedBase64.EqualMask(const Left, Right: Char): UInt32;
+class function TUnpaddedBase64.EqualMask(const Left, Right: UInt32): UInt32;
 begin
-  const Difference = UInt32(Ord(Left) xor Ord(Right));
+  const Difference = Left xor Right;
   const IsEqualBit = (Difference - UInt32(1)) shr 31;
   Result := UInt32(0) - IsEqualBit;
 end;
