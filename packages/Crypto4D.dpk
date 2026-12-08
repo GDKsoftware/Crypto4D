@@ -72,6 +72,17 @@ contains
   Crypto4D.PasswordHash.Pbkdf2 in '..\src\Crypto4D.PasswordHash.Pbkdf2.pas',
   Crypto4D.PasswordEncryption.DecryptionOutcome in '..\src\Crypto4D.PasswordEncryption.DecryptionOutcome.pas',
   Crypto4D.PasswordEnvelope in '..\src\Crypto4D.PasswordEnvelope.pas',
-  Crypto4D.PasswordEncryption in '..\src\Crypto4D.PasswordEncryption.pas';
+  Crypto4D.PasswordEncryption in '..\src\Crypto4D.PasswordEncryption.pas',
+  Crypto4D.Base64Url in '..\src\Crypto4D.Base64Url.pas',
+  Crypto4D.Pkce in '..\src\Crypto4D.Pkce.pas',
+  Crypto4D.Jose.Json in '..\src\Crypto4D.Jose.Json.pas',
+  Crypto4D.Jws.Algorithm in '..\src\Crypto4D.Jws.Algorithm.pas',
+  Crypto4D.Jwk in '..\src\Crypto4D.Jwk.pas',
+  Crypto4D.JwkSet in '..\src\Crypto4D.JwkSet.pas',
+  Crypto4D.Jws.VerificationOutcome in '..\src\Crypto4D.Jws.VerificationOutcome.pas',
+  Crypto4D.Jws in '..\src\Crypto4D.Jws.pas',
+  Crypto4D.Jwt.ValidationOutcome in '..\src\Crypto4D.Jwt.ValidationOutcome.pas',
+  Crypto4D.Jwt.ValidationOptions in '..\src\Crypto4D.Jwt.ValidationOptions.pas',
+  Crypto4D.Jwt.Claims in '..\src\Crypto4D.Jwt.Claims.pas';
 
 end.

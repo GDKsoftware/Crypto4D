@@ -119,6 +119,17 @@
         <DCCReference Include="..\src\Crypto4D.PasswordEncryption.DecryptionOutcome.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordEnvelope.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordEncryption.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Base64Url.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Pkce.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jose.Json.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jws.Algorithm.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jwk.pas"/>
+        <DCCReference Include="..\src\Crypto4D.JwkSet.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jws.VerificationOutcome.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jws.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jwt.ValidationOutcome.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jwt.ValidationOptions.pas"/>
+        <DCCReference Include="..\src\Crypto4D.Jwt.Claims.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
