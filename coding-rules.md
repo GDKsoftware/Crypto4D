@@ -28,8 +28,13 @@ purpose; this file lists those exceptions and the rule each one departs from.
   no other comments. Departs from: no comments.
 - **No Spring4D.** The library depends on the RTL only. Collections are `TBytes` and `TArray<T>`, and
   their length is the count. Departs from: use Spring4D collections.
+- **`TArray.Sort` from `System.Generics.Collections`.** `TJoseJson` sorts the member names of a JSON object
+  to find a name that occurs twice; the RTL has no other sort for a `TArray<string>`. No collection class of
+  that unit is used. Departs from: never use `System.Generics.Collections`.
 - **An options record with public fields.** `TPasswordHashLimits` is a record whose fields a caller changes
-  after starting from `ForStoredHashes` or `ForMessages`; it has no rules of its own to protect. A record
+  after starting from `ForStoredHashes` or `ForMessages`; it has no rules of its own to protect.
+  `TJwtValidationOptions` is the same, starting from `Create`; the one rule, a leeway that is not negative,
+  is checked where the options are used (`GuardLeeway`). A record
   that does have rules, such as `TArgon2Parameters` or `TRsaPublicKey`, keeps its fields private, checks
   them in `Create` and offers them as read-only properties. Departs from: private fields with properties.
 

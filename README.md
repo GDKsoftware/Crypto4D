@@ -1,7 +1,7 @@
 # Crypto4D
 
-Crypto4D verifies digital signatures, encrypts data with AES-GCM and hashes passwords, in pure Delphi. The
-same source compiles for Win32, Win64 and Linux64 and needs no DLL or shared library next to your program.
+Crypto4D verifies digital signatures and JSON Web Tokens, encrypts data with AES-GCM and hashes passwords,
+in pure Delphi. The same source compiles for Win32, Win64 and Linux64 and needs no DLL or shared library next to your program.
 
 For signatures it only verifies: there is no signing and no generation of key pairs, so the library never
 handles a private key.
@@ -28,10 +28,15 @@ for yourself whether that is enough for your use.
 | Argon2 (RFC 9106) | `TArgon2` | Argon2id, Argon2i and Argon2d, version 1.3, bytes in and bytes out |
 | bcrypt | `TBcrypt` | Cost from 4 up to 31, bytes in and bytes out |
 | PBKDF2-HMAC-SHA-256 (RFC 8018) | `TPbkdf2HmacSha256` | Bytes in and bytes out |
+| JWS (RFC 7515) with RS256 and ES256 | `TJws` | Compact serialization, the key chosen from a JWK Set by `kid` |
+| JWK Set (RFC 7517) | `TJwkSet` | RSA keys and EC keys on P-256; keys of other types are left out |
+| JWT claims (RFC 7519) | `TJwtClaims` | `exp`, `nbf`, `iat`, `iss` and `aud`, with a leeway |
+| PKCE (RFC 7636) | `TPkce` | Code verifier and S256 challenge |
+| Base64url (RFC 4648 section 5) | `TBase64Url` | Without padding, strict when decoding |
 
 Every class lives in the unit of the same name: `TAes256GcmEncryption` in `Crypto4D.Aes256GcmEncryption`,
-`TPasswordEncryption` in `Crypto4D.PasswordEncryption`, `TPasswordHash` in `Crypto4D.PasswordHash`. The
-supporting types:
+`TPasswordEncryption` in `Crypto4D.PasswordEncryption`, `TPasswordHash` in `Crypto4D.PasswordHash`,
+`TJwtClaims` in `Crypto4D.Jwt.Claims`. The supporting types:
 
 | Type | Unit | What it is |
 |------|------|------------|
@@ -46,6 +51,13 @@ supporting types:
 | `TPasswordHashLimits` | `Crypto4D.PasswordHash.Limits` | The cost a stored hash or a message may ask for |
 | `TPasswordVerificationOutcome` | `Crypto4D.PasswordHash.VerificationOutcome` | Why a password does not match |
 | `TPasswordDecryptionOutcome` | `Crypto4D.PasswordEncryption.DecryptionOutcome` | Why a message does not decrypt |
+| `TJwk` | `Crypto4D.Jwk` | One public key of a JWK Set, with its `kid`, `alg` and `use` |
+| `TJwsAlgorithm` | `Crypto4D.Jws.Algorithm` | RS256 or ES256, and `TJwsAlgorithms`, a set of them |
+| `TVerifiedJws` | `Crypto4D.Jws` | Algorithm, `kid`, header and payload of a verified JWS |
+| `TJwsVerificationOutcome` | `Crypto4D.Jws.VerificationOutcome` | Why a JWS does not verify |
+| `TJwtValidationOptions` | `Crypto4D.Jwt.ValidationOptions` | Issuer, audience and leeway that the claims must satisfy |
+| `TJwtValidationOutcome` | `Crypto4D.Jwt.ValidationOutcome` | Why the claims do not pass |
+| `TJoseJson` | `Crypto4D.Jose.Json` | The strict JSON reader of the JOSE classes |
 
 There is no AES-CBC and no AES-CTR. Both encrypt without authenticating, so an attacker can change a
 ciphertext unnoticed: padding oracle attacks on CBC and bit flipping attacks on CTR depend on that. Use
@@ -77,6 +89,14 @@ the curve, a certificate that does not parse.
   character `#0`
 - Argon2id parameters below the minimum for messages when you encrypt with a password (see
   [Limits](#limits))
+- an empty set of allowed algorithms for `TJws.TryVerify`; for `TJwtClaims.TryValidate`, options that were
+  not made by `TJwtValidationOptions.Create`, a leeway below 0 or above 3600 seconds, or an empty issuer or
+  audience whose check is not skipped
+- a PKCE verifier length outside 43 up to 128, and a verifier that is not valid for `TPkce.Challenge`
+
+A JWS, a JWK Set and the claims of a JWT also come from outside: `TJws.TryVerify`, `TJwkSet.TryParse`,
+`TJwtClaims.TryParse` and `TJwtClaims.TryValidate` return `False` for them, and the overloads with an
+outcome say why.
 
 Decrypting and verifying a password follow the same rule as verifying a signature. `TryDecrypt`,
 `TryDecryptString`, `TryOpen` and `TPasswordHash.Verify` return `False` for a message that was changed, a
@@ -481,6 +501,152 @@ Limits.MaximumBcryptCost := 13;
 var Outcome: TPasswordVerificationOutcome;
 const IsMatch = TPasswordHash.TryVerify(Password, StoredHash, Limits, Outcome);
 ```
+### JSON Web Tokens and OpenID Connect
+
+Verifying an ID token from an OpenID Connect provider against the JWK Set it publishes:
+
+```delphi
+uses
+  Crypto4D.JwkSet,
+  Crypto4D.Jws,
+  Crypto4D.Jws.Algorithm,
+  Crypto4D.Jwt.Claims,
+  Crypto4D.Jwt.ValidationOptions;
+
+function TryReadIdToken(const IdToken, JwksJson, ClientId: string; out Claims: TJwtClaims): Boolean;
+begin
+  var KeySet: TJwkSet;
+  if not TJwkSet.TryParse(JwksJson, KeySet) then
+    Exit(False);
+
+  var Verified: TVerifiedJws;
+  if not TJws.TryVerify(IdToken, KeySet, [TJwsAlgorithm.RS256, TJwsAlgorithm.ES256], Verified) then
+    Exit(False);
+
+  if not TJwtClaims.TryParse(Verified, Claims) then
+    Exit(False);
+
+  const Options = TJwtValidationOptions.Create('https://login.example.com', ClientId);
+  Result := Claims.IsValid(Options);
+end;
+```
+
+`JwksJson` is the document at the `jwks_uri` of the provider's discovery document. Crypto4D does not fetch
+it: it makes no network calls. Keep the set in memory and fetch it again when a token names a `kid` that is
+not in it (the outcome `NoMatchingKey`), at most once every few minutes, so that a stream of made-up `kid`
+values cannot make your program hammer the provider. After `IsValid`, compare the `nonce` claim (read it
+from `Claims.Json`) with the value you sent in the authentication request. `azp`, `at_hash`, `auth_time`
+and `acr` are not checked.
+
+The work is split in three steps, as golang-jwt and Microsoft.IdentityModel split it, and each can be used on
+its own: `TJwkSet` reads the keys, `TJws` checks the signature, and `TJwtClaims` checks the claims.
+`TJws.TryVerify` returns the header and the payload only when the signature is valid; parse the claims
+only then.
+
+`TJwkSet.TryParse` reads the members `kty`, `kid`, `alg`, `use` and `key_ops`, `n` and `e` of an RSA key,
+and `crv`, `x` and `y` of an EC key. It leaves a key out, instead of failing the whole set, when Crypto4D
+cannot or may not use it: another `kty` (`oct`, `OKP`), another curve than `P-256`, a `use` other than
+`sig`, a `key_ops` that is not an array of strings with `verify` among them (RFC 7517 section 4.3), an RSA
+key outside the limits of `TRsaPublicKey` (fewer than 2048 bits, for one), a coordinate that is not 32
+bytes, a value that is not strict base64url, or a `kid`, `alg` or `use` that is not a string.
+
+`TJws.TryVerify` checks, in this order:
+
+1. The token is at most 65,536 characters (`TJws.MaximumTokenLength`) and has exactly three parts, each
+   strict base64url: no padding, no character outside the alphabet, no bits set after the last byte.
+2. The header is a JSON object as described below, with `alg` as a string and `kid`, when present, as a
+   string.
+3. `alg` is one of the algorithms the caller allows. There is no default: the caller names them. `none`
+   and the HMAC algorithms (`HS256` and so on) are not in `TJwsAlgorithm`, so they are never accepted. That
+   closes the attack in which a token signed with HMAC under the public RSA key passes as RS256.
+4. The header has no `crit` member. `crit` names extensions that the verifier must understand, and
+   Crypto4D understands none, `b64` of RFC 7797 included.
+5. Exactly one key of the set fits: its `kid` equals the `kid` of the token, its type fits the algorithm
+   (RSA for RS256, EC P-256 for ES256), its `alg` is absent or equal to the `alg` of the token, and its
+   `use` is absent or `sig`. A token without `kid` is verified only when exactly one key of the set fits
+   the algorithm. Keys in the header (`jwk`, `jku`, `x5c`, `x5u`) are never used.
+6. The signature verifies. RS256 goes through `TRsaPkcs1Sha256` with its limits, so a modulus of at
+   least 2048 bits. ES256 takes the signature as the 64 bytes `r || s` that RFC 7518 prescribes; the DER
+   form and any other length are rejected.
+
+| Outcome | Meaning |
+|---------|---------|
+| `Verified` | The signature is valid |
+| `Malformed` | Too long, not three parts, a part that is not strict base64url, or a header that is not a JSON object as described, or has no `alg` string or a `kid` that is not a string |
+| `AlgorithmNotAllowed` | `alg` is not among the allowed algorithms |
+| `UnsupportedCriticalHeader` | The header has a `crit` member |
+| `NoMatchingKey` | No key of the set fits the `kid` and the algorithm |
+| `AmbiguousKey` | More than one key fits |
+| `InvalidSignature` | The signature does not verify with the key, or has the wrong length |
+
+The JSON of a header, of the claims and of a JWK Set is read strictly (`TJoseJson`): it must be UTF-8
+without a byte order mark, one object, nested at most 32 deep, without a control character below U+0020
+written raw inside a string and without an unpaired surrogate such as `"\ud800"` (RFC 8259), and no object
+may name a member twice. RFC
+7515 lets a parser either reject a header with a duplicate name or take the last value; Crypto4D rejects
+it, in every object, so that two parsers cannot read different values from one token. A JWK Set is at
+most 1 MiB of text with at most 100 entries in `keys` (`TJwkSet.MaximumLength` and
+`TJwkSet.MaximumKeyCount`).
+
+`TJwtClaims.TryParse` takes the `TVerifiedJws`, or only its payload, and reads `iss` and `sub` as strings, `aud` as a string or an array of strings, and
+`exp`, `nbf` and `iat` as numbers of seconds since 1970 UTC, from 0 up to the end of the year 9999; a
+fraction of a second is cut off. `Json` holds all claims as text for the others. `TryValidate` checks, in
+this order:
+
+| Outcome | When |
+|---------|------|
+| `MissingExpiration` | There is no `exp` and `RequiresExpiration` is `True`, the default |
+| `Expired` | The time is at or after `exp` plus the leeway |
+| `NotYetValid` | The time is before `nbf` minus the leeway |
+| `IssuedInFuture` | The time is before `iat` minus the leeway |
+| `WrongIssuer` | `iss` is absent or differs from `Issuer` |
+| `WrongAudience` | `aud` is absent or neither is nor contains `Audience` |
+| `WrongType` | `ExpectedType` is set and the `typ` header is absent or another type |
+
+`iss` and `aud` are compared exactly, case included. To leave one unchecked, set `SkipIssuerCheck` or
+`SkipAudienceCheck`; an empty `Issuer` or `Audience` never skips a check, it raises. Options must come from
+`TJwtValidationOptions.Create`: a record made any other way, such as `Default(TJwtValidationOptions)` or a
+local variable that was never assigned, raises `ECrypto4DArgumentError` when it is used, instead of
+letting every token through. The leeway is 60 seconds (`TJwtValidationOptions.DefaultLeewaySeconds`) and at
+most 3600 (`MaximumLeewaySeconds`). golang-jwt has no leeway by default; Microsoft.IdentityModel allows
+5 minutes (`ClockSkew`). Set `LeewaySeconds` when your servers and the provider's need more or less.
+`TryValidate` without a time uses the clock of the machine in UTC; the overload with a time in Unix seconds
+is for tests and for checking a token at another moment.
+
+`ExpectedType` checks the `typ` header, as RFC 8725 section 3.11 recommends so that one kind of token cannot
+be passed off as another, for example `at+jwt` for an access token (RFC 9068). It needs the claims parsed
+from the `TVerifiedJws`, which keeps the header; claims parsed from the payload alone have no type. The
+comparison is case-insensitive and adds `application/` in front of a value without a slash, as RFC 7515
+section 4.1.9 asks, so `JWT` and `application/jwt` are the same type (`TVerifiedJws.IsSameMediaType`).
+
+A token string is not unique for its content. ECDSA accepts both `s` and `n - s`, so every ES256 token has a
+second valid form, and a signer can sign the same claims again. Do not use the token string, or a hash of
+it, to detect replays, to deduplicate or to revoke tokens; use the `jti` claim (read it from `Json`)
+together with `iss`.
+
+Not supported: signing tokens, JWE (encrypted tokens), the JSON serialization of JWS, and the algorithms
+PS256, ES384, ES512, EdDSA and RS384 and up.
+
+### PKCE
+
+```delphi
+uses
+  Crypto4D.Pkce;
+
+const Verifier  = TPkce.GenerateVerifier;
+const Challenge = TPkce.Challenge(Verifier);
+```
+
+The client sends `Challenge` with `code_challenge_method=S256` (`TPkce.ChallengeMethod`) in the
+authorization request, keeps `Verifier` and sends it as `code_verifier` in the token request.
+`GenerateVerifier` returns 43 characters made from 32 random bytes of the operating system, as RFC 7636
+recommends; `GenerateVerifier(Length)` makes any length from 43 up to 128. A server checks the pair with
+`TPkce.IsVerifierForChallenge(Verifier, StoredChallenge)`, which returns `False` for a verifier that is not
+43 up to 128 unreserved characters and compares the challenges without stopping at the first difference.
+
+`TBase64Url` encodes and decodes the base64url of JOSE and PKCE. `TryDecode` accepts only what `Encode`
+writes, so every byte array has one encoding.
+
 ### Big integers
 
 ```delphi
@@ -509,6 +675,7 @@ The code that handles secrets:
   branch or a table index that depends on the data.
 - A GCM tag is checked before anything is decrypted. Tags, password hashes and key commitments are compared
   without stopping at the first difference (`TByteArrays.AreEqual`).
+- PKCE verifiers come from the random bytes below, which are overwritten with zeros once they are encoded.
 - Random bytes come from the operating system: `BCryptGenRandom` on Windows and `getrandom` on Linux. On
   Linux a call waits until the kernel has seeded its generator once after boot, and it repeats a read that
   a signal interrupts or that the kernel cuts short. When the operating system cannot deliver,
@@ -621,6 +788,26 @@ What the tests cover:
 - Wiping: the heap check described under [Secrets and side channels](#secrets-and-side-channels).
 - Base64 of password hash strings: encoding of all 64 values, decoding of every one of the 65,536 UTF-16
   code units for both alphabets, and rejecting bits after the last byte.
+- Base64url: the vectors of RFC 4648 section 10, the two characters that differ from Base64, and rejecting
+  padding, `+`, `/`, white space, impossible lengths and bits after the last byte.
+- PKCE: the example of RFC 7636 appendix B, every verifier length from 43 up to 128, and the characters a
+  verifier may and may not hold.
+- JWS: the RS256 and ES256 examples of RFC 7515 appendix A.2 and A.3 with their keys as JWK, also with a
+  changed payload and with a flipped signature bit. 15 tokens signed by the Python package `cryptography`
+  under their own headers, among them `alg` set to `none`, an HMAC made with the public RSA key as `HS256`,
+  a `crit` header, a `kid` of a key of another type, another `alg` or another `use`, an RSA key of 1024
+  bits, a DER signature for ES256, a header that names `alg` twice, and a token signed with an attacker's
+  RSA key that carries that key as `jwk` in its header (it verifies with that key and not with the set);
+  each must give its outcome. Also tokens with two or four parts, padding, characters outside the
+  alphabet, headers that are not UTF-8 or not JSON, nested too deep, with raw control characters or unpaired
+  surrogates, ES256 signatures of other lengths and a token over the maximum length. The `typ` comparison
+  with and without `application/` and in other case.
+- JWK Set: the keys of RFC 7515, 25 kinds of unusable keys that must be left out (7 of them about
+  `key_ops`), keys whose `key_ops` holds `verify`, sets that are not JSON or have duplicate names, and the
+  limits on size, number of keys and nesting.
+- JWT claims: each check at the edge of the leeway and one second beyond it, `aud` as string and array,
+  `typ` from a verified token, 19 kinds of malformed claims, and options that were not made by `Create`,
+  have a leeway outside 0 up to 3600 seconds or an empty issuer or audience without a skip flag.
 
 The vectors are in `tests\vectors`. Every folder there has a `SOURCE.md` that says where the data comes
 from.
@@ -645,8 +832,8 @@ also under the MIT license. The unit starts with its copyright and permission no
 Test vectors from other projects keep their own license. The vectors in `tests\vectors\wycheproof`,
 `tests\vectors\ed25519-speccheck` and `tests\vectors\x509-limbo` are licensed under the Apache License
 2.0 and those in `tests\vectors\cctv` under a BSD 3-Clause license; each of these folders has a `LICENSE`
-file. `SOURCE.md` in `tests\vectors\ed25519-cr-yp-to`, `tests\vectors\nist-cavp`, `tests\vectors\blake2`
-and `tests\vectors\crypt-blowfish` states the terms of those vectors.
+file. `SOURCE.md` in `tests\vectors\ed25519-cr-yp-to`, `tests\vectors\nist-cavp`, `tests\vectors\blake2`,
+`tests\vectors\crypt-blowfish` and `tests\vectors\rfc7515` states the terms of those vectors.
 
 ## Contributing and security
 

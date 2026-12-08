@@ -3,7 +3,7 @@ min dpm client version: 1.0.0
 metadata:
   id: GDK.Crypto4D
   version: 1.1.0
-  description: 'Cryptography in pure Delphi: verification of ECDSA P-256, RSA PKCS#1 v1.5 and Ed25519 signatures, an X.509 certificate parser, AES-GCM encryption with a key or a password, and password hashing with Argon2id, bcrypt and PBKDF2. No signing, no external libraries.'
+  description: 'Cryptography in pure Delphi: verification of ECDSA P-256, RSA PKCS#1 v1.5 and Ed25519 signatures, an X.509 certificate parser, verification of JWS and JWT against a JWK Set, PKCE, AES-GCM encryption with a key or a password, and password hashing with Argon2id, bcrypt and PBKDF2. No signing, no external libraries.'
   authors:
     - GDK Software
   projectUrl: https://github.com/GDKsoftware/Crypto4D
@@ -25,6 +25,11 @@ metadata:
     - argon2
     - bcrypt
     - pbkdf2
+    - jwt
+    - jws
+    - jwk
+    - pkce
+    - openid-connect
   readme: README.md
 targetPlatforms:
   - compiler from: delphi11.0

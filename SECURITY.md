@@ -7,8 +7,15 @@ repository and choose "Report a vulnerability". Do not open a public issue for i
 
 Say which function is affected and include the input that shows the problem: the public key, the message
 and the signature, or the certificate. For encryption and password hashing that is the key, the nonce and
-the message, or the password and the hash string. Make those up for the report; do not send a key or a
-password that is in use.
+the message, or the password and the hash string. For JSON Web Tokens it is the token, the JWK Set, the
+allowed algorithms and the validation options, and for PKCE the verifier and the challenge. Make those up
+for the report; do not send a key, a password or a token that is in use.
+
+## Not a vulnerability
+
+A JWS token string is not unique: an ES256 signature has a second valid form with `n - s` in place of `s`,
+and a signer can sign the same claims again. Crypto4D accepts both forms, as RFC 7518 does. Code that
+detects replays or revokes tokens by their string is wrong; it must use the `jti` claim. See the README.
 
 ## Supported versions
 
