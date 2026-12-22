@@ -9,6 +9,7 @@ reach the same results.
 | `aes_gcm.json` | 375 | `AESGCM` of the package `cryptography`, which calls OpenSSL |
 | `argon2.json` | 186 | `Argon2d`, `Argon2i` and `Argon2id` of `cryptography`, which call OpenSSL |
 | `argon2id_strings.json` | 27 | `Argon2id.derive_phc_encoded` of `cryptography` |
+| `argon2id_peppered_strings.json` | 27 | `Argon2id.derive_phc_encoded` of `cryptography`, with a `secret` |
 | `bcrypt.json` | 48 | `hashpw` of the package `bcrypt`, which is written in Rust |
 | `pbkdf2_hmac_sha256.json` | 211 | `hashlib.pbkdf2_hmac` of the Python standard library |
 | `blake2b.json` | 84 | `hashlib.blake2b` of the Python standard library |
@@ -27,6 +28,12 @@ Notes:
   from 4 up to 200 bytes, with and without a secret and associated data.
 - `argon2id_strings.json` and `bcrypt.json` hold a password as text, to be hashed as UTF-8, and the
   hash string. The bcrypt strings start with `$2b$` or `$2a$` and have a cost of 4, 5 or 7.
+- `argon2id_peppered_strings.json` holds a password as text, a secret in hexadecimal and the hash string made
+  with both. The secrets are 16, 32 and 64 bytes. `cryptography` writes no `keyid` into the string; the test
+  inserts one after the lanes, which does not change the hash. These cases have a seed of their own.
+- The `keyid` parameter itself was checked once by hand against the Rust crate `argon2` 0.6.0, which reads and
+  writes it, with `Argon2::new_with_secret`. The crate verified 12 strings with a `keyid` made by Crypto4D,
+  with the right password and secret only, and Crypto4D verified 12 strings with a `keyid` made by the crate.
 - `jose.json` has a JWK Set (`jwks`), the payload of every token (`payload`) and 15 compact JWS with
   that payload (`tokens`), each under its own header. The keys are the RSA and P-256 keys of RFC 7515
   appendix A.2 and A.3, two P-256 keys and a 1,024 bit RSA key from the seed, and the RFC 7515 RSA key once

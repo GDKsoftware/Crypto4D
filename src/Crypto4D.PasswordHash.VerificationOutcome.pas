@@ -14,9 +14,11 @@ type
   ///   Match: the password is right. Mismatch: the password is wrong. Unsupported: the stored hash is damaged,
   ///   is not a format that Crypto4D reads, or has parameters outside the limits of its algorithm.
   ///   OutsideLimits: the stored hash is well formed, but its cost is outside the TPasswordHashLimits that were
-  ///   passed; nothing was computed.
+  ///   passed; nothing was computed. UnknownPepper: the stored hash is well formed and within the limits, but
+  ///   names a pepper that was not passed; nothing was computed. This points at a fault in the configuration of
+  ///   the peppers, not at a wrong password.
   /// </remarks>
-  TPasswordVerificationOutcome = (Match, Mismatch, Unsupported, OutsideLimits);
+  TPasswordVerificationOutcome = (Match, Mismatch, Unsupported, OutsideLimits, UnknownPepper);
   {$SCOPEDENUMS OFF}
 
   /// <summary>
