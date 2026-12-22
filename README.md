@@ -24,7 +24,7 @@ for yourself whether that is enough for your use.
 | AES-256-GCM with a random nonce | `TAes256GcmEncryption` | Authenticated encryption of bytes and strings; picks the nonce for you |
 | AES-256-GCM with a password | `TPasswordEncryption` | The key comes from Argon2id; parameters, salt and a key commitment are stored in the message |
 | AES-GCM (NIST SP 800-38D) | `TAesGcm` | Keys of 128, 192 and 256 bits, a nonce of 96 bits that you supply, a tag of 128 bits |
-| Password hashing | `TPasswordHash` | Argon2id by default, bcrypt and PBKDF2-HMAC-SHA-256 on request; one string per hash |
+| Password hashing | `TPasswordHash` | Argon2id by default, bcrypt and PBKDF2-HMAC-SHA-256 on request; one string per hash; an optional pepper for Argon2id |
 | Argon2 (RFC 9106) | `TArgon2` | Argon2id, Argon2i and Argon2d, version 1.3, bytes in and bytes out |
 | bcrypt | `TBcrypt` | Cost from 4 up to 31, bytes in and bytes out |
 | PBKDF2-HMAC-SHA-256 (RFC 8018) | `TPbkdf2HmacSha256` | Bytes in and bytes out |
@@ -49,6 +49,7 @@ Every class lives in the unit of the same name: `TAes256GcmEncryption` in `Crypt
 | `TArgon2Variant` | `Crypto4D.Argon2.Variant` | Argon2id, Argon2i or Argon2d |
 | `TArgon2Parameters` | `Crypto4D.Argon2.Parameters` | Memory, passes and lanes of Argon2 |
 | `TPasswordHashLimits` | `Crypto4D.PasswordHash.Limits` | The cost a stored hash or a message may ask for |
+| `TPasswordPeppers` | `Crypto4D.PasswordHash.Peppers` | The peppers of an application, each under a key id |
 | `TPasswordVerificationOutcome` | `Crypto4D.PasswordHash.VerificationOutcome` | Why a password does not match |
 | `TPasswordDecryptionOutcome` | `Crypto4D.PasswordEncryption.DecryptionOutcome` | Why a message does not decrypt |
 | `TJwk` | `Crypto4D.Jwk` | One public key of a JWK Set, with its `kid`, `alg` and `use` |
@@ -87,6 +88,8 @@ the curve, a certificate that does not parse.
 - Argon2, bcrypt or PBKDF2 parameters outside the limits of the algorithm, Argon2 memory that does not fit
   in the address space of the program, and for `HashBcrypt` a password of more than 72 bytes or with the
   character `#0`
+- peppers that are `nil`, a pepper secret of fewer than 16 bytes, and a pepper key id that is not 1 up to 8
+  printable ASCII characters or is already present
 - Argon2id parameters below the minimum for messages when you encrypt with a password (see
   [Limits](#limits))
 - an empty set of allowed algorithms for `TJws.TryVerify`; for `TJwtClaims.TryValidate`, options that were
@@ -100,9 +103,9 @@ outcome say why.
 
 Decrypting and verifying a password follow the same rule as verifying a signature. `TryDecrypt`,
 `TryDecryptString`, `TryOpen` and `TPasswordHash.Verify` return `False` for a message that was changed, a
-wrong key, a wrong password, a stored hash that is damaged or not supported, and a hash or a message whose
-cost is outside the limits (see [Limits](#limits)). The message of an exception never holds a key, a
-password or plaintext.
+wrong key, a wrong password, a stored hash that is damaged or not supported, a stored hash that names a
+pepper you did not pass, and a hash or a message whose cost is outside the limits (see [Limits](#limits)).
+The message of an exception never holds a key, a pepper, a password or plaintext.
 
 `ECrypto4DRandomError` is raised when the operating system cannot deliver random bytes for a key, a nonce
 or a salt. `ECrypto4DStateError` is raised when an object is used in a state it cannot work in, such as an
@@ -439,9 +442,10 @@ to Argon2id.
 
 `TryVerify` takes limits and tells why a password does not match. Its `out` parameter is a
 `TPasswordVerificationOutcome`: `Match`, `Mismatch`, `Unsupported` (damaged, an unknown format, or
-parameters outside the limits of the algorithm) or `OutsideLimits` (well formed, but outside the limits;
-nothing was computed). Log `OutsideLimits`, as it points at a hash that does not come from your own code or
-at limits that are too low.
+parameters outside the limits of the algorithm), `OutsideLimits` (well formed, but outside the limits;
+nothing was computed) or `UnknownPepper` (the hash names a [pepper](#peppers) that was not passed; nothing was
+computed). Log `OutsideLimits`, as it points at a hash that does not come from your own code or at limits that
+are too low, and `UnknownPepper`, as it points at a fault in the configuration.
 
 ```delphi
 var Outcome: TPasswordVerificationOutcome;
@@ -467,7 +471,106 @@ Details of the stored hashes:
   no speed.
 - The PBKDF2 string follows the PHC string format, as the Rust crate `pbkdf2` writes it. It is not the
   format of passlib (`$pbkdf2-sha256$29000$...`) or Django.
-- There is no pepper parameter on `TPasswordHash`. `TArgon2.Derive` has the secret value of RFC 9106.
+
+### Peppers
+
+A pepper is a secret key that goes into every password hash and is kept outside the database. Someone who has
+only a copy of the database cannot test guesses at a password without it.
+
+Before you turn it on:
+
+- **Update every program that reads the table first.** Crypto4D 1.1.0 does not read a hash with a pepper and
+  turns the login down. Only then start to hash with a pepper. Once a user has such a hash, going back to an
+  older version locks that user out.
+- **Make the column wide enough.** A hash with a pepper has up to 115 characters instead of 97, so a column of
+  100 characters is too short.
+- **Keep a backup of the pepper, apart from the database.** When a pepper is lost, no password hashed with it
+  can be verified again.
+
+```delphi
+uses
+  Crypto4D.Bytes,
+  Crypto4D.PasswordHash,
+  Crypto4D.PasswordHash.Peppers;
+
+// Once at startup; free Peppers when the program stops.
+function CreatePeppers: TPasswordPeppers;
+begin
+  const Current = LoadSecret('password-pepper-2026-12');
+  const Former  = LoadSecret('password-pepper-2025-12');
+  try
+    Result := TPasswordPeppers.Create('2026-12', Current);
+    Result.AddForVerification('2025-12', Former);
+  finally
+    TByteArrays.Wipe(Current);
+    TByteArrays.Wipe(Former);
+  end;
+end;
+
+procedure Register(const UserName, Password: string);
+begin
+  const StoredHash = TPasswordHash.Hash(Password, Peppers);
+  SaveUser(UserName, StoredHash);
+end;
+
+function Login(const UserName, Password: string): Boolean;
+begin
+  const StoredHash = LoadHashOfUser(UserName);
+  Result := TPasswordHash.Verify(Password, StoredHash, Peppers);
+
+  if Result and TPasswordHash.NeedsRehash(StoredHash, Peppers) then
+    SaveUser(UserName, TPasswordHash.Hash(Password, Peppers));
+end;
+```
+
+Make a secret once with `TPasswordPeppers.GenerateSecret`, which returns 32 random bytes, and put it in a
+secret store. At least 16 bytes are required. A pass phrase is not a secret.
+
+The pepper is the secret value K of RFC 9106. The hash names it with its key id in unpadded Base64, in the
+`keyid` parameter of the [PHC string format](https://github.com/C2SP/C2SP/blob/main/phc-strings.md):
+`$argon2id$v=19$m=19456,t=2,p=1,keyid=MjAyNi0xMg$salt$hash`. The key id is 1 up to 8 printable ASCII characters
+without spaces. It is public: use a date or a number, nothing derived from the secret, and never use it again
+for another secret.
+
+What `Verify` and `TryVerify` do with peppers:
+
+| Stored hash | Outcome |
+|-------------|---------|
+| No key id: Argon2 without a pepper, bcrypt, PBKDF2 | `Match` or `Mismatch`, checked without a pepper |
+| Key id that is in `Peppers` | `Match` or `Mismatch` |
+| Key id that is not in `Peppers`, or no peppers passed | `UnknownPepper` |
+| Key id that is not well formed | `Unsupported` |
+
+`NeedsRehash` with peppers is `True` for every hash that was not made with the active pepper, so each login
+moves one user to it. Without peppers it looks at the cost only. bcrypt and PBKDF2 hashes get no pepper of
+their own; they move to Argon2id with the pepper at the next login.
+
+A wrong secret under the right key id looks like a wrong password. To find out at startup, keep a hash of a
+fixed text per pepper in the configuration and verify that text.
+
+To replace a pepper when several servers share the database:
+
+1. Add the new pepper to every server with `AddForVerification`; the old one stays active.
+2. Make the new pepper the active one on every server and pass the old one to `AddForVerification`.
+3. Wait for users to log in. `TPasswordHash.TryGetPepperKeyId` tells which pepper a stored hash names.
+4. Remove the old pepper when no hash names it any more, or reset the passwords of the users that are left.
+
+Skip step 1 and a server that is not updated yet gives `UnknownPepper` for the new hashes. After a pepper has
+leaked, waiting for logins does not help against copies of the database that are already out: reset the
+passwords.
+
+Limits of a pepper:
+
+- Few other libraries read a hash with `keyid`. The Rust crate `argon2` does. libargon2, libsodium, argon2-cffi,
+  the Python package `cryptography` and Spring Security turn the string down. `cryptography` verifies it with
+  its `secret` argument once `,keyid=...` is taken out; the hash itself does not depend on the key id.
+- The key id is not authenticated. Changing or removing it makes the password not match; it never makes a
+  wrong password match.
+- A pepper protects against reading the database, not against writing to it: whoever can change a row can put
+  a hash without a pepper there. To turn such hashes down after everyone has moved, refuse a hash for which
+  `TryGetPepperKeyId` is `False`.
+- The secret is in the memory of the program as long as the `TPasswordPeppers` object exists. A hardware module
+  that never releases its key cannot be used with it.
 
 ### Limits
 
@@ -698,12 +801,13 @@ and the records and local arrays in which it keeps them:
   output block. `THashSHA2` keeps its buffer and state inside the record, so clearing the record clears
   them.
 - `TPasswordHash`: the UTF-8 copy of the password and the hash that `Verify` computes.
+- `TPasswordPeppers`: its copies of the secrets, when the object is freed.
 - `TAes256GcmEncryption` and `TPasswordEncryption`: the UTF-8 copy of a password or of a text to encrypt,
   the decrypted bytes behind `TryDecryptString`, and the key and the commitment that Argon2id derives from a
   password.
 
 A test replaces the memory manager while Argon2, PBKDF2, `TPasswordHash` and `TPasswordEncryption.TryDecrypt`
-run and checks that no heap block they release still holds the password, the derived key or an
+run and checks that no heap block they release still holds the password, the pepper, the derived key or an
 intermediate chain value.
 
 What it does not do:
@@ -729,7 +833,7 @@ has overflow and range checking switched on.
 
 The tests were run with Delphi 13, as Debug and as Release build, for Win32, Win64 and Linux64, and on
 Win32 and Win64 also as Release build with overflow and range checking switched on. The Linux64
-build was made with the SDK of Ubuntu 24.04 and run on Ubuntu 24.04 under WSL 2. No other Delphi version
+build was made with the SDK of Ubuntu 24.04 and run on Ubuntu 24.04. No other Delphi version
 and no other platform was run. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and run them.
 
 What the tests cover:
@@ -769,8 +873,9 @@ What the tests cover:
 - AES-GCM and `TAes256GcmEncryption`: a message with any single bit flipped is rejected.
 - BLAKE2b: the vector of RFC 7693 appendix A, the 256 unkeyed known answers of the BLAKE2 reference
   repository and 84 digests of other lengths computed by Python.
-- Argon2: the three test vectors of RFC 9106 section 5 and 186 cases computed by OpenSSL for the three
-  variants, from 8 KiB up to 19 MiB of memory, with 1 up to 4 lanes.
+- Argon2: the three test vectors of RFC 9106 section 5, the example with a secret of the PHC string format, and
+  186 cases computed by OpenSSL for the three variants, from 8 KiB up to 19 MiB of memory, with 1 up to 4
+  lanes.
 - bcrypt: the 12 entries of the test table of crypt_blowfish that are plain bcrypt, and 48 hash strings
   made by the Python package `bcrypt`.
 - PBKDF2-HMAC-SHA-256: the 60 Wycheproof vectors, which include those of RFC 7914, and 211 cases computed
@@ -778,6 +883,10 @@ What the tests cover:
 - Password hash strings: 27 Argon2id strings made by `cryptography` and the bcrypt strings above must
   verify with the right password and must not verify with another one. 39 damaged or unsupported strings,
   and a string of more than 4,096 characters, must be rejected.
+- Peppers: 27 Argon2id strings made by `cryptography` with secrets of 16, 32 and 64 bytes must verify, once
+  their key id is added, with the right password and secret only. Every outcome of the table under
+  [Peppers](#peppers), 18 malformed key ids and parameter lists, a key id that is removed, added or changed,
+  replacing a pepper on two servers step by step, and several threads that share one object.
 - Limits: for each limit, a hash or a message exactly at the limit is accepted and one step outside it is
   turned down with `OutsideLimits`, also for an Argon2 hash that asks for 2 TiB, which would raise
   `EOutOfMemory` if it were computed.

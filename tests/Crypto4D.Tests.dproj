@@ -109,6 +109,7 @@
         <DCCReference Include="..\src\Crypto4D.Argon2.Variant.pas"/>
         <DCCReference Include="..\src\Crypto4D.Argon2.Parameters.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordHash.Limits.pas"/>
+        <DCCReference Include="..\src\Crypto4D.PasswordHash.Peppers.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordHash.VerificationOutcome.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordHash.Fields.pas"/>
         <DCCReference Include="..\src\Crypto4D.PasswordHash.Encoding.pas"/>
@@ -149,6 +150,8 @@
         <DCCReference Include="Crypto4D.Bcrypt.Tests.pas"/>
         <DCCReference Include="Crypto4D.Pbkdf2.Tests.pas"/>
         <DCCReference Include="Crypto4D.PasswordHash.Tests.pas"/>
+        <DCCReference Include="Crypto4D.PasswordHash.Peppers.Tests.pas"/>
+        <DCCReference Include="Crypto4D.PasswordHash.Peppered.Tests.pas"/>
         <DCCReference Include="Crypto4D.PasswordHash.Limits.Tests.pas"/>
         <DCCReference Include="Crypto4D.PasswordEncryption.Tests.pas"/>
         <DCCReference Include="Crypto4D.Random.Tests.pas"/>

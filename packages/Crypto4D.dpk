@@ -64,6 +64,7 @@ contains
   Crypto4D.Argon2.Variant in '..\src\Crypto4D.Argon2.Variant.pas',
   Crypto4D.Argon2.Parameters in '..\src\Crypto4D.Argon2.Parameters.pas',
   Crypto4D.PasswordHash.Limits in '..\src\Crypto4D.PasswordHash.Limits.pas',
+  Crypto4D.PasswordHash.Peppers in '..\src\Crypto4D.PasswordHash.Peppers.pas',
   Crypto4D.PasswordHash.VerificationOutcome in '..\src\Crypto4D.PasswordHash.VerificationOutcome.pas',
   Crypto4D.PasswordHash.Fields in '..\src\Crypto4D.PasswordHash.Fields.pas',
   Crypto4D.PasswordHash.Encoding in '..\src\Crypto4D.PasswordHash.Encoding.pas',

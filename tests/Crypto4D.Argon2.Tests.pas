@@ -29,6 +29,13 @@ type
       RfcSaltByte      = 2;
       RfcSecretByte    = 3;
       RfcDataByte      = 4;
+      PhcMemoryKiB     = 65536;
+      PhcPasses        = 2;
+      PhcParallelism   = 1;
+      PhcPassword      = 'hunter2';
+      PhcSecret        = 'pepper';
+      PhcSalt          = 'gZiV/M1gPc22ElAH/Jh1Hw';
+      PhcHash          = 'CWOrkoo7oJBQ/iyh7uJ0LO2aLEfrHwTWllSAxT0zRno';
       HexDigitsPerByte = 2;
       ScannedPassword  = 'a password that only this test uses';
       LongOutputSize   = 128;
@@ -51,6 +58,9 @@ type
     [TestCase('Argon2i', 'argon2i,c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8')]
     [TestCase('Argon2id', 'argon2id,0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659')]
     procedure Derive_Rfc9106TestVector_MatchesTag(const VariantName, ExpectedTag: string);
+
+    [Test]
+    procedure Derive_PhcSpecificationExampleWithSecret_MatchesHash;
 
     [Test]
     procedure Derive_PythonCryptographyCases_MatchAll;
@@ -110,6 +120,7 @@ implementation
 
 uses
   Crypto4D.Errors,
+  Crypto4D.UnpaddedBase64,
   Crypto4D.TestSupport,
   Crypto4D.FreedMemoryScanner;
 
@@ -150,6 +161,20 @@ begin
   const Actual = TArgon2.Derive(Variant, Password, Salt, Parameters, RfcOutputSize, Secret, AssociatedData);
 
   Assert.AreEqual(ExpectedTag, TTestSupport.BytesToHex(Actual));
+end;
+
+procedure TArgon2Tests.Derive_PhcSpecificationExampleWithSecret_MatchesHash;
+begin
+  const Password   = TEncoding.UTF8.GetBytes(PhcPassword);
+  const Secret     = TEncoding.UTF8.GetBytes(PhcSecret);
+  const Parameters = TArgon2Parameters.Create(PhcMemoryKiB, PhcPasses, PhcParallelism);
+  var Salt: TBytes;
+  const IsDecoded = TUnpaddedBase64.TryDecode(PhcSalt, TUnpaddedBase64.StandardAlphabet, Salt);
+
+  const Actual = TArgon2.Derive(TArgon2Variant.Argon2id, Password, Salt, Parameters, OutputSize, Secret);
+
+  Assert.IsTrue(IsDecoded);
+  Assert.AreEqual(PhcHash, TUnpaddedBase64.Encode(Actual, TUnpaddedBase64.StandardAlphabet));
 end;
 
 procedure TArgon2Tests.Derive_PythonCryptographyCases_MatchAll;

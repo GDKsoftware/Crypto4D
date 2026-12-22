@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2d, Argon2i, Argon2id
 
 SEED = 20261203
+PEPPER_SEED = 20261222
 TARGET = pathlib.Path(__file__).resolve().parent.parent / "vectors" / "python-crosscheck"
 PASSWORDS = ["", "a", "password", "correct horse battery staple", "pässwörd", "密码\U0001F511",
              "x" * 71, "y" * 72, "0123456789" * 13]
@@ -85,6 +86,19 @@ def argon2_string_cases(rng):
         for memory, passes, lanes in ((8, 1, 1), (64, 2, 2), (19456, 2, 1)):
             kdf = Argon2id(salt=rng.randbytes(16), length=32, iterations=passes, lanes=lanes, memory_cost=memory)
             cases.append({"password": password, "hash": kdf.derive_phc_encoded(password.encode("utf-8"))})
+    return cases
+
+
+def argon2_peppered_string_cases(rng):
+    cases = []
+    for password in ("", "correct horse battery staple", "密码\U0001F511"):
+        for secret_size in (16, 32, 64):
+            for memory, passes, lanes in ((8, 1, 1), (64, 2, 2), (19456, 2, 1)):
+                secret = rng.randbytes(secret_size)
+                kdf = Argon2id(salt=rng.randbytes(16), length=32, iterations=passes, lanes=lanes, memory_cost=memory,
+                               secret=secret)
+                cases.append({"password": password, "secret": secret.hex(),
+                              "hash": kdf.derive_phc_encoded(password.encode("utf-8"))})
     return cases
 
 
@@ -270,6 +284,7 @@ def main():
     write("aes_gcm.json", aes_gcm_cases(rng))
     write("argon2.json", argon2_cases(rng))
     write("argon2id_strings.json", argon2_string_cases(rng))
+    write("argon2id_peppered_strings.json", argon2_peppered_string_cases(random.Random(PEPPER_SEED)))
     write("bcrypt.json", bcrypt_cases(rng))
     write("pbkdf2_hmac_sha256.json", pbkdf2_cases(rng))
     write("blake2b.json", blake2b_cases(rng))
